@@ -53,13 +53,18 @@ def model_y_vehicle_model() -> VehicleModel:
   """Same model CarController builds for HW3/HW4 Tesla angle limits.
 
   get_safety_CP() is CarInterface.get_non_essential_params(CAR.TESLA_MODEL_Y).
-  Cooperative steering is not part of that model and is not active for Model Y.
+  These stages leave TeslaCoopSteering off, so they measure the angle limiter
+  and not the driver-torque blend.
   """
   return VehicleModel(get_safety_CP())
 
 
 def model_y_uses_cooperative_steering() -> bool:
-  """CarController.coop_enabled requires TESLA_MODEL_3 and the safety flag."""
+  """These angle-limit stages do not enable TeslaCoopSteering.
+
+  Model Y uses the same blend as Model 3 when that toggle is on. The default
+  is off, and this harness reports the stock limiter only.
+  """
   return False
 
 

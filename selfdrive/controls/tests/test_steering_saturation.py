@@ -50,8 +50,9 @@ def detect(cp, output, diagnostics, requested_angle=REQUESTED_ANGLE,
   )
 
 
-def test_light_offset_does_not_count_as_limiting():
-  cp, output, diagnostics = make_case()
+@pytest.mark.parametrize("candidate", (CAR.TESLA_MODEL_3, CAR.TESLA_MODEL_Y))
+def test_light_offset_does_not_count_as_limiting(candidate):
+  cp, output, diagnostics = make_case(candidate)
 
   assert not detect(cp, output, diagnostics)
 
@@ -127,7 +128,7 @@ def test_unusable_diagnostics_keep_legacy_warning(scenario):
   elif scenario == "unhealthy_output":
     output_healthy = False
   elif scenario == "unsupported_model":
-    cp, output, diagnostics = make_case(CAR.TESLA_MODEL_Y)
+    cp, output, diagnostics = make_case(CAR.TESLA_MODEL_X)
   elif scenario == "cooperative_mode_disabled":
     cp, output, diagnostics = make_case(cooperative_enabled=False)
 

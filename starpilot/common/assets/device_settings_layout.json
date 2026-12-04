@@ -3408,9 +3408,9 @@
       },
       {
         "key": "TeslaCoopSteering",
-        "label": "Tesla Model 3 Cooperative Steering",
-        "description": "For Tesla Model 3 only. Converts light driver steering input into bounded steering-wheel rotation while lateral control remains active. Change while parked.",
-        "picker_description": "Adds cooperative steering for Tesla Model 3.",
+        "label": "Tesla Cooperative Steering",
+        "description": "For Tesla Model 3 and Model Y. While lateral control is on, driver torque above a 0.5 Nm deadzone adds steering-wheel angle (full request around 2.5 Nm) instead of fighting the wheel. A firm pull above 5 Nm disengages lateral control. Off unless this is enabled. Change while parked.",
+        "picker_description": "Blends driver steering with openpilot on Model 3 and Model Y.",
         "data_type": "bool",
         "ui_type": "toggle",
         "settings_tier": "simple"

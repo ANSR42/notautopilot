@@ -161,6 +161,31 @@ Before publishing a third-party port:
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for licensing notices.
 
+## Cooperative steering adapted from TeslaPilot
+
+The Tesla Model 3 and Model Y steering blend is adapted from Memberoffoxhound's
+TeslaPilot, MIT. Mike's installed tree was branch `mike` at
+[`f58ef67d91eb29d6a33b74a1ea43497ee163d43d`](https://github.com/Memberoffoxhound/TeslaPilot/commit/f58ef67d91eb29d6a33b74a1ea43497ee163d43d).
+The blend itself is in the TeslaPilot-opendbc submodule at
+[`8c10dd0a9cc2b075faeed2abf5ed44ddbea2b06c`](https://github.com/Memberoffoxhound/TeslaPilot-opendbc/commit/8c10dd0a9cc2b075faeed2abf5ed44ddbea2b06c),
+file `opendbc/car/tesla/coop_steering.py`. The same file is unchanged on `release`
+(opendbc pin `bfff3f6ead3b2999cdabf97c3d04ce2fbf3bf0fa`). There is no `MADD` branch.
+`K5MADS` (`d5b2a0c34dc15302d414c924c61641a2318e590d`) points opendbc at
+Memberoffoxhound/opendbc `e0bccb7335906fc4720d95c69bad2c7cd5ff486b`, which has no
+`coop_steering.py`.
+
+TeslaPilot credits dzid26's cooperative steering
+([dzid26/sunnypilot](https://github.com/dzid26/sunnypilot), `vtb-sla`) and AmyJeanes'
+Tesla coop steering ([sunnypilot/opendbc#287](https://github.com/sunnypilot/opendbc/pull/287)).
+TeslaPilot does not maintain or endorse this adaptation.
+
+TeslaPilot turns the blend on for every Tesla install and does not add a panda
+safety patch. This fork keeps the param name `TeslaCoopSteering`, default off,
+and enables it for Model 3 and Model Y only. A firm pull above 5 Nm still
+disengages in car state. The panda hook that can also drop controls on that
+torque already existed here and is compiled only with `ALLOW_DEBUG`; release
+panda safety is unchanged by this port. Longitudinal control is unchanged.
+
 ## Trip summary adapted from TeslaPilot
 
 The drive summary card and its recorder are adapted from Memberoffoxhound's TeslaPilot, MIT,

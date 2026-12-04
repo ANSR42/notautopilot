@@ -4,11 +4,11 @@ from opendbc.car import Bus
 from opendbc.car.lateral import apply_steer_angle_limits_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.tesla.coop_steering import CooperativeSteeringController
-from opendbc.car.tesla.teslacan import TeslaCAN
+from opendbc.car.tesla.teslacan import TeslaCAN, with_tesla_3bit_steering_type
 from opendbc.car.tesla.teslacan_legacy import TeslaCANRaven
 from opendbc.car.tesla.preap.carcontroller import PreAPLongController, init_preap_can
 from opendbc.car.tesla.preap.stock_cc_spoofer import StockCCSpoofer
-from opendbc.car.tesla.values import CANBUS, CAR, CarControllerParams, TeslaSafetyFlags, LEGACY_CARS
+from opendbc.car.tesla.values import CANBUS, CAR, CarControllerParams, TeslaSafetyFlags, LEGACY_CARS, COOPERATIVE_STEERING_CARS
 from opendbc.car.vehicle_model import VehicleModel
 
 def get_safety_CP():
@@ -22,7 +22,9 @@ class CarController(CarControllerBase):
     self.apply_angle_last = 0
     self.apply_angle_command_last = 0
     self.coop_steer = CooperativeSteeringController()
-    self.coop_enabled = CP.carFingerprint == CAR.TESLA_MODEL_3 and any(
+    # TeslaPilot CoopSteeringCarController: blend driver torque into the angle
+    # command only while lateral control is active and the toggle is on.
+    self.coop_enabled = CP.carFingerprint in COOPERATIVE_STEERING_CARS and any(
       config.safetyParam & TeslaSafetyFlags.COOP_STEERING.value for config in CP.safetyConfigs
     )
     self._clear_steering_limit_info()
@@ -116,7 +118,13 @@ class CarController(CarControllerBase):
         cntr = (self.frame // 2) % 16
         can_sends.append(self.tesla_can.create_steering_control(cntr, self.apply_angle_command_last, lat_active))
       else:
-        can_sends.append(self.tesla_can.create_steering_control(self.apply_angle_command_last, lat_active))
+        steer_cmd = self.tesla_can.create_steering_control(self.apply_angle_command_last, lat_active)
+        if self.coop_enabled:
+          # TeslaPilot opendbc 8c10dd0: 3-bit DAS_steeringControlType. Without
+          # this, a 3-bit car reads ANGLE_CONTROL as LANE_KEEP_ASSIST and
+          # cancels when the driver turns the wheel.
+          steer_cmd = with_tesla_3bit_steering_type(steer_cmd, 1 if lat_active else 0)
+        can_sends.append(steer_cmd)
 
     if self.frame % 10 == 0 and self.CP.carFingerprint not in LEGACY_CARS:
       can_sends.append(self.tesla_can.create_steering_allowed())

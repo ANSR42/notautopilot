@@ -1,3 +1,17 @@
+"""Cooperative steering for Tesla Model 3 and Model Y.
+
+Adapted from TeslaPilot's ``opendbc/car/tesla/coop_steering.py`` (MIT), which
+credits dzid26's VTB / vtb-sla cooperative steering and AmyJeanes' Tesla coop
+steering in sunnypilot (opendbc #287). TeslaPilot enables the blend on every
+Tesla install. This fork keeps that blend behind ``TeslaCoopSteering``, default
+off, and does not change the command when the toggle is off.
+
+While lateral control is active, torsion-bar torque outside a 0.5 Nm deadzone
+is converted to extra steering-wheel angle. The gain maps 2.0 Nm of torque
+(the span from 0.5 Nm to 2.5 Nm) to the steer angle for 2.0 m/s^2 of lateral
+acceleration, then rate-limits that offset. Torque past 5 Nm is a disengage
+in carstate, not more angle. Longitudinal commands are not part of this module.
+"""
 import math
 
 import numpy as np
