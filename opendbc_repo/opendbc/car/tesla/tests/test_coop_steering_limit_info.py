@@ -188,8 +188,10 @@ def test_inactive_interval_clears_sample_until_next_steering_update():
 
 @pytest.mark.parametrize(("candidate", "cooperative", "steering_disengage"), (
   (CAR.TESLA_MODEL_3, False, False),
-  (CAR.TESLA_MODEL_Y, True, False),
+  (CAR.TESLA_MODEL_Y, False, False),
+  (CAR.TESLA_MODEL_X, True, False),
   (CAR.TESLA_MODEL_3, True, True),
+  (CAR.TESLA_MODEL_Y, True, True),
 ))
 def test_diagnostics_invalid_when_not_in_supported_active_path(candidate, cooperative, steering_disengage):
   controller = make_controller(candidate, cooperative)

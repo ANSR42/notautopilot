@@ -1,6 +1,6 @@
 import math
 
-from opendbc.car.tesla.values import CAR, TeslaSafetyFlags
+from opendbc.car.tesla.values import COOPERATIVE_STEERING_CARS, TeslaSafetyFlags
 
 
 STEER_ANGLE_SATURATION_THRESHOLD = 2.5
@@ -21,7 +21,7 @@ def is_angle_steering_limited(CP, requested_angle: float, car_output, starpilot_
       safety_config.safetyParam & TeslaSafetyFlags.COOP_STEERING.value
       for safety_config in CP.safetyConfigs
     )
-    if CP.carFingerprint != CAR.TESLA_MODEL_3 or not cooperative_enabled or not output_healthy:
+    if CP.carFingerprint not in COOPERATIVE_STEERING_CARS or not cooperative_enabled or not output_healthy:
       return legacy_limited
 
     if not starpilot_car_control.valid:

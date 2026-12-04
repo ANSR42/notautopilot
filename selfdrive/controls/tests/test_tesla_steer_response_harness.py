@@ -74,8 +74,10 @@ def test_source_text_keeps_the_tesla_angle_path_and_model_3_coop_gate():
   assert "angle_steers_des += params.angleOffsetDeg" in angle
 
   controller = (_REPO / "opendbc_repo/opendbc/car/tesla/carcontroller.py").read_text(encoding="utf-8")
+  values = (_REPO / "opendbc_repo/opendbc/car/tesla/values.py").read_text(encoding="utf-8")
   assert "return CarInterface.get_non_essential_params(CAR.TESLA_MODEL_Y)" in controller
-  assert "self.coop_enabled = CP.carFingerprint == CAR.TESLA_MODEL_3" in controller
+  assert "COOPERATIVE_STEERING_CARS = (CAR.TESLA_MODEL_3, CAR.TESLA_MODEL_Y)" in values
+  assert "self.coop_enabled = CP.carFingerprint in COOPERATIVE_STEERING_CARS and any(" in controller
   assert "self.VM = VehicleModel(get_safety_CP())" in controller
   assert "if self.frame % 2 == 0:" in controller
   assert "apply_steer_angle_limits_vm(" in controller

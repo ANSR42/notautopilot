@@ -8,7 +8,7 @@ from opendbc.car.tesla.teslacan import TeslaCAN
 from opendbc.car.tesla.teslacan_legacy import TeslaCANRaven
 from opendbc.car.tesla.preap.carcontroller import PreAPLongController, init_preap_can
 from opendbc.car.tesla.preap.stock_cc_spoofer import StockCCSpoofer
-from opendbc.car.tesla.values import CANBUS, CAR, CarControllerParams, TeslaSafetyFlags, LEGACY_CARS
+from opendbc.car.tesla.values import CANBUS, CAR, CarControllerParams, TeslaSafetyFlags, LEGACY_CARS, COOPERATIVE_STEERING_CARS
 from opendbc.car.vehicle_model import VehicleModel
 
 def get_safety_CP():
@@ -22,7 +22,9 @@ class CarController(CarControllerBase):
     self.apply_angle_last = 0
     self.apply_angle_command_last = 0
     self.coop_steer = CooperativeSteeringController()
-    self.coop_enabled = CP.carFingerprint == CAR.TESLA_MODEL_3 and any(
+    # TeslaPilot CoopSteeringCarController: blend driver torque into the angle
+    # command only while lateral control is active and the toggle is on.
+    self.coop_enabled = CP.carFingerprint in COOPERATIVE_STEERING_CARS and any(
       config.safetyParam & TeslaSafetyFlags.COOP_STEERING.value for config in CP.safetyConfigs
     )
     self._clear_steering_limit_info()

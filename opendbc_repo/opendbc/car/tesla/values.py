@@ -177,5 +177,10 @@ DBC = CAR.create_dbc_map()
 
 LEGACY_CARS = (CAR.TESLA_MODEL_S_HW1,)
 
+# Model 3 and Model Y share the EPAS3S angle controller. The TeslaCoopSteering
+# toggle is off by default. Model X and older Teslas do not use this blend.
+COOPERATIVE_STEERING_CARS = (CAR.TESLA_MODEL_3, CAR.TESLA_MODEL_Y)
+
 STEER_THRESHOLD = 1
+# TeslaPilot disengages lateral control when |torsion-bar torque| exceeds 5 Nm.
 STEER_DISENGAGE_THRESHOLD = 5.0
