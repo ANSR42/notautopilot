@@ -1,9 +1,10 @@
 import unittest
 
 from opendbc.car.structs import CarParams
+from opendbc.car.tesla.teslacan import with_tesla_3bit_steering_type
 from opendbc.car.tesla.values import TeslaSafetyFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
-from opendbc.safety.tests.common import CANPackerSafety, make_msg
+from opendbc.safety.tests.common import CANPackerSafety, libsafety_py, make_msg
 from opendbc.safety.tests import test_tesla
 
 
@@ -57,14 +58,28 @@ class TestTeslaScreenButton(unittest.TestCase):
             self.assertTrue(self.safety.get_lkas_on())
             self.assertTrue(self.safety.get_aol_allowed())
             self.assertFalse(self.safety.get_controls_allowed())
-            self.assertTrue(self.helper._tx(self.helper._angle_cmd_msg(0)))
+            self.assertTrue(self.helper._tx(self._angle_cmd(cooperative)))
           self.gesture()
           for available in (True, False) * 20:
             msg = self.helper.packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": 1 if available else 0})
             self.helper._rx(msg)
             self.assertFalse(self.safety.get_lkas_on())
             self.assertFalse(self.safety.get_aol_allowed())
-            self.assertFalse(self.helper._tx(self.helper._angle_cmd_msg(0)))
+            self.assertFalse(self.helper._tx(self._angle_cmd(cooperative)))
+
+  def _angle_cmd(self, cooperative):
+    msg = self.helper._angle_cmd_msg(0)
+    if not cooperative:
+      return msg
+    # The packer still emits the 2-bit field. Panda reads 3 bits when bit 256 is set.
+    address, data, bus = with_tesla_3bit_steering_type(
+      self.helper.packer.make_can_msg("DAS_steeringControl", 0, {
+        "DAS_steeringAngleRequest": 0,
+        "DAS_steeringControlType": 1,
+      }),
+      1,
+    )
+    return libsafety_py.make_CANPacket(address, bus, data)
 
   def test_cruise_engagement_arms_lateral_and_brake_respects_option(self):
     for disengage_on_brake in (False, True):

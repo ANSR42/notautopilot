@@ -4,6 +4,9 @@
 
 static bool tesla_longitudinal = false;
 static bool tesla_coop_steering = false;
+// Release builds read bit 256 only to select TeslaPilot's 3-bit control-type
+// field. tesla_coop_steering (the 5 Nm torsion-bar disengage) stays debug-only.
+static bool tesla_angle_control_3bit = false;
 static bool tesla_aol_screen_button = false;
 static bool tesla_screen_disengage_on_brake = false;
 static bool tesla_touch_initialized = false;
@@ -11,6 +14,16 @@ static bool tesla_screen_cancel_pressed = false;
 static bool tesla_stock_aeb = false;
 
 #define TESLA_STEERING_DISENGAGE_TORQUE 500  // cNm
+
+// TeslaPilot (opendbc 8c10dd0) reads DAS_steeringControlType as 3 bits: data[2] >> 5.
+// This tree's 2-bit field is data[2] >> 6. Bit 256 selects the 3-bit read so a
+// cooperative ANGLE_CONTROL command is not classified as lane keep.
+static int tesla_das_steering_control_type(const CANPacket_t *msg) {
+  if (tesla_angle_control_3bit) {
+    return (int)(msg->data[2] >> 5);
+  }
+  return (int)(msg->data[2] >> 6);
+}
 
 // Only rising edges while controls are not allowed are considered for these systems:
 // TODO: Only LKAS (non-emergency) is currently supported since we've only seen it
@@ -227,7 +240,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
 
     // DAS_steeringControl
     if (msg->addr == 0x488U) {
-      int steering_control_type = msg->data[2] >> 6;
+      int steering_control_type = tesla_das_steering_control_type(msg);
       bool tesla_stock_lkas_now = steering_control_type == 2;  // "LANE_KEEP_ASSIST"
 
       // Only consider rising edges while controls are not allowed
@@ -277,7 +290,7 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     // We use 1/10 deg as a unit here
     int raw_angle_can = ((msg->data[0] & 0x7FU) << 8) | msg->data[1];
     int desired_angle = raw_angle_can - 16384;
-    int steer_control_type = msg->data[2] >> 6;
+    int steer_control_type = tesla_das_steering_control_type(msg);
     bool steer_control_enabled = steer_control_type == 1;  // ANGLE_CONTROL
 
     if (steer_angle_cmd_checks_vm(desired_angle, steer_control_enabled, TESLA_STEERING_LIMITS, TESLA_STEERING_PARAMS)) {
@@ -388,11 +401,15 @@ static safety_config tesla_init(uint16_t param) {
   tesla_screen_disengage_on_brake = tesla_aol_screen_button && GET_FLAG(param, TESLA_FLAG_AOL_SCREEN_DISENGAGE_ON_BRAKE);
   tesla_touch_initialized = false;
   tesla_screen_cancel_pressed = false;
+  // Bit 256 is TeslaCoopSteering. Release panda uses it for the 3-bit control
+  // type only. TeslaPilot does not disengage panda on torsion-bar torque, so
+  // that extra check remains compiled out of release builds.
+  const uint16_t TESLA_FLAG_COOP_STEERING = 256;
+  tesla_angle_control_3bit = GET_FLAG(param, TESLA_FLAG_COOP_STEERING);
 #ifdef ALLOW_DEBUG
   const uint16_t TESLA_FLAG_LONGITUDINAL_CONTROL = 1;
-  const uint16_t TESLA_FLAG_COOP_STEERING = 256;
   tesla_longitudinal = GET_FLAG(param, TESLA_FLAG_LONGITUDINAL_CONTROL);
-  tesla_coop_steering = GET_FLAG(param, TESLA_FLAG_COOP_STEERING);
+  tesla_coop_steering = tesla_angle_control_3bit;
 #else
   tesla_coop_steering = false;
 #endif

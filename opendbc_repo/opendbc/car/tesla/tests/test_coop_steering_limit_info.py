@@ -10,6 +10,7 @@ import cereal.messaging as messaging
 from cereal import car
 from opendbc.car import gen_empty_fingerprint
 from opendbc.car.tesla.carcontroller import CarController
+from opendbc.car.tesla.teslacan import with_tesla_3bit_steering_type
 from opendbc.car.tesla.interface import CarInterface
 from opendbc.car.tesla.values import CAR, DBC
 
@@ -227,4 +228,18 @@ def test_actual_actuators_and_steering_can_match_pinned_baseline_fixture():
     )
 
     assert legacy_actuator_dict(candidate_actuators) == expected["actuators"]
-    assert [[address, data.hex(), bus] for address, data, bus in candidate_can] == expected["can"]
+    assert [[address, data.hex(), bus] for address, data, bus in candidate_can] == _coop_can_frames(expected["can"])
+
+
+def _coop_can_frames(pinned_frames):
+  """Pinned frames use the 2-bit control type. Cooperative commands are 3-bit."""
+  frames = []
+  for address, hex_data, bus in pinned_frames:
+    if address == 0x488:
+      raw = bytes.fromhex(hex_data)
+      control_type = (raw[2] >> 6) & 0x3
+      address, data, bus = with_tesla_3bit_steering_type((address, raw, bus), control_type)
+      frames.append([address, data.hex(), bus])
+    else:
+      frames.append([address, hex_data, bus])
+  return frames

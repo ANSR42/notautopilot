@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from cereal import car, custom
-from opendbc.can import CANParser
-from opendbc.car import Bus, gen_empty_fingerprint
+from opendbc.car import gen_empty_fingerprint
+from opendbc.car.tesla.teslacan import tesla_party_checksum, with_tesla_3bit_steering_type
 from opendbc.car.tesla.carcontroller import CarController, get_safety_CP
 from opendbc.car.tesla.carstate import CarState
 from opendbc.car.tesla.coop_steering import (
@@ -105,14 +105,17 @@ def can_frames(can_sends):
   return [[address, data.hex(), bus] for address, data, bus in can_sends]
 
 
-def steer_command(can_sends):
-  steer = next((address, data, bus) for address, data, bus in can_sends if address == 0x488)
-  parser = CANParser(DBC[CAR.TESLA_MODEL_Y][Bus.party], [("DAS_steeringControl", 0)], 0)
-  parser.message_states[0x488].ignore_checksum = True
-  parser.message_states[0x488].ignore_counter = True
-  parser.update([(0, [steer])])
-  parser.update([(1_000_000, [steer])])
-  return parser.vl["DAS_steeringControl"]
+def steer_frame(can_sends):
+  return next((address, data, bus) for address, data, bus in can_sends if address == 0x488)
+
+
+def steering_type_bits(can_sends):
+  address, data, _bus = steer_frame(can_sends)
+  return {
+    "bits2": (data[2] >> 6) & 0x3,
+    "bits3": (data[2] >> 5) & 0x7,
+    "checksum_ok": data[3] == tesla_party_checksum(address, data),
+  }
 
 
 def next_steer_frame(controller, **kwargs):
@@ -178,10 +181,14 @@ def test_model_y_toggle_off_does_not_blend_and_still_blocks_hands_on_level_3():
     actuators, can_sends = next_steer_frame(controller, torque=2.0)
 
   assert actuators.steeringAngleDeg == 0.0
-  assert steer_command(can_sends)["DAS_steeringControlType"] == 1
+  # Toggle off keeps the 2-bit field. A 3-bit car reads that ANGLE_CONTROL as lane keep.
+  off_bits = steering_type_bits(can_sends)
+  assert off_bits["checksum_ok"]
+  assert off_bits["bits2"] == 1
+  assert off_bits["bits3"] == 2
 
   _, can_sends = next_steer_frame(controller, torque=0.2, hands_on_level=3)
-  assert steer_command(can_sends)["DAS_steeringControlType"] == 0
+  assert steering_type_bits(can_sends)["bits3"] == 0
 
 
 def test_model_y_blend_matches_model_3_and_disengage_drops_lateral():
@@ -190,6 +197,7 @@ def test_model_y_blend_matches_model_3_and_disengage_drops_lateral():
   assert model_3.coop_enabled and model_y.coop_enabled
 
   sequence = ((0.0, 0.0), (1.5, 0.0), (1.5, 4.0), (-1.2, 4.0), (0.4, 4.0), (2.4, 8.0))
+  can_y = []
   for torque, request in sequence:
     for step in range(4):
       act_3, can_3 = run_car_controller(model_3, request, torque, now_nanos=1_000_000_000 + step)
@@ -198,10 +206,27 @@ def test_model_y_blend_matches_model_3_and_disengage_drops_lateral():
       assert can_frames(can_y) == can_frames(can_3)
 
   assert model_y.apply_angle_command_last != 0.0
+  _, can_y = next_steer_frame(model_y, requested_angle=8.0, torque=2.4)
+
+  active_bits = steering_type_bits(can_y)
+  assert active_bits["checksum_ok"]
+  assert active_bits["bits3"] == 1
+  assert active_bits["bits2"] == 0
 
   _, can_sends = next_steer_frame(model_y, requested_angle=4.0, torque=6.0, steering_disengage=True)
-  assert steer_command(can_sends)["DAS_steeringControlType"] == 0
+  assert steering_type_bits(can_sends)["bits3"] == 0
   assert model_y.coop_steer.angle_override == 0.0
+
+
+def test_two_bit_angle_control_is_lane_keep_on_teslapilot_firmware():
+  packed = CarController(DBC[CAR.TESLA_MODEL_Y], params_for(CAR.TESLA_MODEL_Y, False))
+  _, inactive = next_steer_frame(packed, requested_angle=0.0, lat_active=False)
+  inactive_frame = steer_frame(inactive)
+  rewritten = with_tesla_3bit_steering_type(inactive_frame, 1)
+  raw = bytearray(rewritten[1])
+  assert (raw[2] >> 5) & 0x7 == 1
+  assert (inactive_frame[1][2] >> 5) & 0x7 == 0
+  assert raw[3] == tesla_party_checksum(rewritten[0], raw)
 
 
 def test_model_y_carstate_reads_coop_flag_without_changing_longitudinal():
