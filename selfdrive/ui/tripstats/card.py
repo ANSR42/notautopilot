@@ -31,6 +31,20 @@ def card_columns(drive: dict, streak_days: int, metric: bool) -> list[tuple[str,
     (str(engaged_pct(e, m)), "%", "engaged"),
     (bv, bu, "streak"),
     (str(int(streak_days)), "", "day streak"),
+    (str(int(drive.get("ff") or 0)), "", "filtered"),
+  ]
+
+
+def total_line(meters: float, engaged_m: float, metric: bool) -> str:
+  """Day/week total, same shape as TeslaPilot's trip row: distance and engaged percent."""
+  dist, unit = (meters / 1000.0, "km") if metric else (meters / 1609.344, "mi")
+  return f"{int(round(dist))}{unit} {engaged_pct(engaged_m, meters)}%"
+
+
+def total_pairs(stats: dict, metric: bool) -> list[tuple[str, str]]:
+  return [
+    ("day", total_line(float(stats.get("today_m") or 0), float(stats.get("today_e") or 0), metric)),
+    ("week", total_line(float(stats.get("week_m") or 0), float(stats.get("week_e") or 0), metric)),
   ]
 
 
@@ -75,20 +89,33 @@ def timeline_rects(x: float, y: float, w: float, h: float, runs: list[tuple[int,
   return rects
 
 
+# TeslaPilot's trip card check mark. On a Tesla theme it is this blue.
+TESLA_BLUE = (62, 140, 235)
+
+
+def banner_rect(width: float, height: float) -> tuple[float, float, float, float]:
+  """Mici shows the card on the whole short screen. A tall screen gets the same card as a bottom banner."""
+  if height <= 360:
+    return (0.0, 0.0, width, height)
+  banner_h = 260.0
+  return (0.0, height - banner_h, width, banner_h)
+
+
 def card_layout(width: float, height: float, columns: list[tuple[str, str, str]], codes: str) -> dict:
-  """Positions for a full-screen card. Small screens keep all four stats and the timeline on screen."""
+  """Positions for the trip card. Short screens keep the stats, the blue timeline bar, and the day/week line."""
   small = height <= 360
-  pad = 12.0 if small else 64.0
-  title_size = 26.0 if small else 56.0
-  value_size = 28.0 if small else 64.0
-  unit_size = 14.0 if small else 26.0
-  label_size = 13.0 if small else 22.0
-  title_y = 10.0 if small else 48.0
-  value_y = 52.0 if small else 180.0
-  label_y = 88.0 if small else 270.0
-  bar_h = 22.0 if small else 28.0
-  bar_y = 128.0 if small else 360.0
-  bar_y = min(bar_y, height - bar_h - (12.0 if small else 48.0))
+  pad = 18.0 if small else 64.0
+  title_size = 48.0 if small else 56.0
+  value_size = 34.0 if small else 64.0
+  unit_size = 16.0 if small else 26.0
+  label_size = 16.0 if small else 22.0
+  title_y = 4.0 if small else 48.0
+  value_y = 64.0 if small else 180.0
+  label_y = 104.0 if small else 270.0
+  bar_h = 18.0 if small else 28.0
+  bar_y = 136.0 if small else 360.0
+  # Leave a line under the bar for "day … week …".
+  bar_y = min(bar_y, height - bar_h - (42.0 if small else 48.0))
   avail = max(1.0, width - 2 * pad)
   slot = avail / max(1, len(columns))
   cols = []

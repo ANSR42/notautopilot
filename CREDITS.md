@@ -196,7 +196,39 @@ session in `__init__.py`). TeslaPilot does not maintain or endorse this adaptati
 
 Local differences: stats are a JSON file on the device, not a param; the day uses the device
 clock instead of `tzgrid.bin` (ODbL) and `weekstart.json` (Unicode CLDR); the card is drawn in
-this tree's on-road and home layouts. TeslaPilot's "go offroad in park" process is not included.
-A Tesla that stays onroad shows the card after three seconds in Park, stopped and not engaged.
-That display trigger does not change hardwared or panda safety. The TESLA font and Tesla theme
-are not included.
+this tree's on-road and home layouts. A Tesla that stays onroad with `ParkOffroad` off shows the
+card after three seconds in Park, stopped and not engaged. That display trigger does not change
+hardwared or panda safety. The TESLA font is not included. The check mark uses TeslaPilot's Tesla
+blue `(62, 140, 235)`.
+
+## Park-offroad adapted from TeslaPilot
+
+Going offroad in Park, and the trip card that comes up with it, are adapted from the same
+TeslaPilot tree, branch `mike` at
+[`f5aa409baa413b6e8d677eca2eb8f4f1deee7e1f`](https://github.com/Memberoffoxhound/TeslaPilot/commit/f5aa409baa413b6e8d677eca2eb8f4f1deee7e1f).
+The mechanism is `openpilot/selfdrive/car/park_offroad.py` (`parkd`) and
+`openpilot/selfdrive/ui/lib/park_view.py` on that branch. Related commits on `mike` include
+[`0aba8bd0a8ce92654bb680dd32eceab579814d92`](https://github.com/Memberoffoxhound/TeslaPilot/commit/0aba8bd0a8ce92654bb680dd32eceab579814d92)
+(hold offroad 3 seconds before returning) and
+[`bd27f081abd26144d218fc90451a0e680bb7c0f3`](https://github.com/Memberoffoxhound/TeslaPilot/commit/bd27f081abd26144d218fc90451a0e680bb7c0f3)
+(wait for camerad to stop, 10 second cap). Author: Memberoffoxhound. TeslaPilot does not
+maintain or endorse this adaptation.
+
+TeslaPilot's toggle is `ParkOffroad`, default `0` in `params_keys.h`. On a Tesla it also turns
+the toggle on the first time the car is identified, if the user has never set it
+(`apply_tesla_default`, commit `966b6dfd2eb5263bcfbfae59397c9e7c2d4929fa`). This fork keeps the
+name `ParkOffroad` and the default off, the same way `TeslaCoopSteering` is opt-in. `parkd`
+reads bus-0 `DI_gear` (`0x118`) and `DI_autoparkState` (`0x286`). After this ignition cycle has
+seen Drive or Reverse, three seconds in Park while stopped and not engaged sets
+`ParkOffroadState` to parked. hardwared drops the `not_parked` onroad condition, so the device
+goes offroad the normal way (no panda safety change). Drive or Reverse clears that latch after
+the same short dwell TeslaPilot uses, and openpilot can engage again. Neutral stays offroad.
+A moving car, or Drive or Reverse, never sets the latch.
+
+The card TeslaPilot shows at that moment is the trip summary: distance driven, percent engaged,
+best engaged stretch, day streak, filtered steering-sensor dropouts, the comma-connect timeline
+(blue where openpilot was not engaged), and the day and week totals. On the short mici screen it
+fills the display. On a tall screen this fork draws that same card as a banner along the bottom.
+`canFilteredFaults` is not on this tree's car state, so the filtered count stays 0 until a reading
+is present. Steering, cooperative steering, longitudinal control, braking, and panda safety are
+unchanged.

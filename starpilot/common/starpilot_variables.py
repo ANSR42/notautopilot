@@ -1625,6 +1625,8 @@ class StarPilotVariables:
       "TeslaCoopSteering",
       condition=toggle.car_make == "tesla" and toggle.car_model in COOPERATIVE_STEERING_CARS,
     )
+    # parkd reads ParkOffroad itself, including while offroad. This mirrors the settings toggle.
+    toggle.park_offroad = self.get_value("ParkOffroad", condition=toggle.car_make == "tesla")
     toggle.tesla_wake_on_can = self.get_value(
       "TeslaWakeOnCAN",
       condition=toggle.car_make == "tesla" and toggle.car_model in {TESLA_CAR.TESLA_MODEL_3, TESLA_CAR.TESLA_MODEL_Y, TESLA_CAR.TESLA_MODEL_X},

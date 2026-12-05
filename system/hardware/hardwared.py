@@ -20,6 +20,7 @@ from openpilot.common.utils import strip_deprecated_keys
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_HW
+from openpilot.selfdrive.car import park_offroad
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.system.hardware import HARDWARE, TICI, AGNOS, PC
 from openpilot.system.loggerd.config import get_available_bytes, get_available_percent, get_used_bytes
@@ -354,6 +355,7 @@ def hardware_thread(end_event, hw_queue) -> None:
   thermal_config = HARDWARE.get_thermal_config()
 
   fan_controller = None
+  park_timer = park_offroad.OffroadTimer()
 
   # StarPilot variables
   sm = sm.extend(['starpilotPlan'])
@@ -373,6 +375,8 @@ def hardware_thread(end_event, hw_queue) -> None:
       params.put_bool("OnroadCycleRequested", False)
       offroad_cycle_count = sm.frame
     onroad_conditions["not_onroad_cycle"] = (sm.frame - offroad_cycle_count) >= ONROAD_CYCLE_TIME * SERVICE_LIST['pandaStates'].frequency
+    # Park-offroad (Tesla, ParkOffroad toggle): only ever removes an onroad condition.
+    onroad_conditions["not_parked"] = park_offroad.not_parked(params)
 
     if sm.updated['pandaStates'] and len(pandaStates) > 0:
 
@@ -566,6 +570,13 @@ def hardware_thread(end_event, hw_queue) -> None:
       started_ts = None
       if off_ts is None:
         off_ts = time.monotonic()
+
+    # Park-offroad: time sat in Park does not count toward the shutdown timer.
+    # Any other car keeps today's timer.
+    if park_offroad.brand(params) != "tesla":
+      park_timer = park_offroad.OffroadTimer()
+    off_ts = park_timer.update(onroad_conditions["not_parked"], started_ts is not None, onroad_conditions["ignition"],
+                               off_ts, time.monotonic())
 
     # Offroad power monitoring
     voltage = None if peripheralState.pandaType == log.PandaState.PandaType.unknown else peripheralState.voltage

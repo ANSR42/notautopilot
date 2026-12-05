@@ -110,11 +110,12 @@ def _save() -> None:
 
 
 def tick(started: bool, now: float, v_ego: float, enabled: bool, state: str = "",
-         alert_status: str = "normal", alert_type: str = "", drive_id: str = "") -> None:
+         alert_status: str = "normal", alert_type: str = "", drive_id: str = "",
+         filtered_faults: int = 0) -> None:
   global _data, _held, _logged
   try:
     data = _store()
-    done = live.update(started, now, wall_now(), float(v_ego), enabled, state, alert_status, alert_type, drive_id)
+    done = live.update(started, now, wall_now(), float(v_ego), enabled, state, alert_status, alert_type, drive_id, filtered_faults)
     if done is not None:
       _held.append(done)
     if _held and system_time_valid():

@@ -1,6 +1,5 @@
-# Display-only drive end for a Tesla that stays onroad in Park.
-# This does not change hardwared, the manager, panda safety, or whether the device is onroad.
-# TeslaPilot's "go offroad in park" process is not ported.
+# On-screen Park hold. With ParkOffroad off, this only ends the drive on the display.
+# With ParkOffroad on, parkd (selfdrive/car/park_offroad.py) is what takes the device offroad.
 
 """Hold Park, stopped and not engaged, before a Tesla drive counts as ended."""
 from __future__ import annotations

@@ -111,6 +111,7 @@ def test_card_columns_timeline_and_minimum_trip():
   assert cols[0][0] == "1.0" and cols[0][2] == "driven"
   assert cols[1] == ("50", "%", "engaged")
   assert cols[3] == ("3", "", "day streak")
+  assert cols[4] == ("0", "", "filtered")
   runs = timeline_runs(drive["tl"])
   assert runs[0][0] == 1 and runs[1][0] == 0
   rects = timeline_rects(0, 0, 200, 18, runs, 4)
@@ -131,6 +132,8 @@ def test_store_dates_the_drive_locally_and_counts_a_day_streak(tmp_path):
   viewed = store.view(loaded, at=datetime.fromtimestamp(end, UTC))
   assert viewed["streak_days"] >= 1
   assert viewed["longest_m"] >= 800.0
+  assert viewed["week_m"] >= viewed["today_m"]
+  assert viewed["today_pct"] == 75 or viewed["today_m"] > 0
 
 
 def test_periodic_save_and_missed_card_after_restart(tmp_path):
@@ -160,6 +163,38 @@ def test_tesla_park_ends_the_drive_on_screen_and_drive_resumes_it():
   assert park.update(now + PARK_HOLD_S + 1, tesla=True, gear_park=False, engaged=False, speed=2.0) is False
   assert park.update(now, tesla=False, gear_park=True, engaged=False, speed=0.0) is False
   assert park.update(now + PARK_HOLD_S, tesla=True, gear_park=True, engaged=True, speed=0.0) is False
+
+
+def test_banner_is_the_short_screen_and_a_bottom_bar_on_a_tall_screen():
+  from openpilot.selfdrive.ui.tripstats.card import banner_rect, total_pairs
+  assert banner_rect(536, 240) == (0.0, 0.0, 536, 240)
+  x, y, w, h = banner_rect(2160, 1080)
+  assert (x, w, h) == (0.0, 2160, 260.0)
+  assert y == 1080 - 260.0
+  pairs = total_pairs({"today_m": 1609.344, "today_e": 1448.4, "week_m": 3218.688, "week_e": 1609.344}, False)
+  assert pairs[0] == ("day", "1mi 90%")
+  assert pairs[1][0] == "week"
+  assert pairs[1][1].endswith("%")
+
+
+def test_going_offroad_shows_mileage_engagement_and_the_card(tmp_path):
+  tripstats.configure(tmp_path / "drive_summary.json")
+  tripstats.reset()
+  now = 0.0
+  for _ in range(400):
+    tripstats.tick(True, now, 12.0, True, "enabled", "normal", "", "route-1")
+    now += 0.1
+  ui = _tesla_ui(park=True, enabled=False, speed=0.0)
+  presenter = TripPresenter()
+  presenter.frame(ui)
+  ui.started = False
+  presenter.frame(ui)
+  assert presenter.visible
+  assert presenter.headline == "trip summary"
+  assert presenter.drive["m"] >= 160.9
+  assert presenter.drive["e"] > 0
+  tripstats.configure(None)
+  tripstats.reset()
 
 
 def test_presenter_shows_the_card_after_a_tesla_park_hold_without_going_offroad(tmp_path):
