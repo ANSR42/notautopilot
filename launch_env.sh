@@ -20,15 +20,33 @@ fi
 # headroom for this until ui is moved to the CPU.
 export QCOM_PRIORITY=12
 
+# StarPilotHQ/StarPilot stable pins AGNOS 20.6.1 (launch_env.sh and
+# agnos.json on the stable branch, checked 2026-12-04). This branch pins the
+# same OS so a device that already runs it is never asked to flash anything.
 if [ -z "$AGNOS_VERSION" ]; then
-  export AGNOS_VERSION="19.8.1"
+  export AGNOS_VERSION="20.6.1"
 fi
 
 if [ -z "$AGNOS_ACCEPTED_VERSIONS" ]; then
-  # 19.9 is the /VERSION read on the comma four this installer targets.
-  # launch_chffrplus.sh runs the AGNOS updater when /VERSION is outside this
-  # list. Accepting 19.9 skips that flash. It does not select a new image.
-  export AGNOS_ACCEPTED_VERSIONS="19.8.1 19.8.2 19.9 20.2-starpilot.1 20.2.1"
+  # launch_chffrplus.sh and updated.py run the AGNOS updater only when /VERSION
+  # is outside this list. Older entries stay so older installs still boot.
+  # 20.5.x and 20.6.x are the StarPilot stable and testing images.
+  export AGNOS_ACCEPTED_VERSIONS="19.8.1 19.8.2 19.9 20.2-starpilot.1 20.2.1 20.5.1 20.5.2 20.5.3 20.5.4 20.5.5 20.6.1"
+  # Never flash a device that already runs AGNOS 20 or newer. A newer image
+  # than the manifest is kept, not replaced with an older one.
+  AGNOS_INSTALLED_VERSION=""
+  if [ -r "${AGNOS_VERSION_FILE:-/VERSION}" ]; then
+    AGNOS_INSTALLED_VERSION="$(< "${AGNOS_VERSION_FILE:-/VERSION}")"
+  fi
+  case "${AGNOS_INSTALLED_VERSION%%.*}" in
+    ''|*[!0-9]*) ;;
+    *)
+      if [ "${AGNOS_INSTALLED_VERSION%%.*}" -ge 20 ]; then
+        export AGNOS_ACCEPTED_VERSIONS="$AGNOS_ACCEPTED_VERSIONS $AGNOS_INSTALLED_VERSION"
+      fi
+      ;;
+  esac
+  unset AGNOS_INSTALLED_VERSION
 fi
 
 export STAGING_ROOT="/data/safe_staging"
