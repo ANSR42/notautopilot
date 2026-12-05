@@ -7,6 +7,7 @@ import time
 import signal
 import sys
 import pyray as rl
+import openpilot.system.ui.lib.raygui_compat  # noqa: F401  raylib 6 has no raygui
 import threading
 import platform
 import subprocess

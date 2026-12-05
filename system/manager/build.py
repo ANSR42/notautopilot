@@ -136,6 +136,12 @@ def build(spinner: Spinner, dirty: bool = False, minimal: bool = False) -> None:
         t.wait_for_exit()
     exit(1)
 
+  # The launch script compiles only when `prebuilt` is absent. A successful
+  # on-device build produced AGNOS 20 binaries (no libOpenCL). Mark the tree
+  # so the next boot does not reconfigure scons. Delete `prebuilt` to rebuild.
+  if AGNOS:
+    Path(BASEDIR, "prebuilt").touch()
+
   # enforce max cache size
   cache_files = [f for f in CACHE_DIR.rglob('*') if f.is_file()]
   cache_files.sort(key=lambda f: f.stat().st_mtime)
