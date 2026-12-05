@@ -115,9 +115,14 @@ function launch {
   sp_launch_timing "overlay_check_done"
 
   # handle pythonpath
-  ln -sfn $(pwd) /data/pythonpath
+  # Use the script directory, not the caller's cwd. A service that starts
+  # launch_chffrplus.sh from / still has to import this tree.
+  ln -sfn "$DIR" /data/pythonpath
   export BASEDIR="$DIR"
-  export PYTHONPATH="$DIR/starpilot/third_party:$PWD"
+  export PYTHONPATH="$DIR/starpilot/third_party:$DIR"
+  # Git checkouts that materialize symlinks as text files break
+  # `import openpilot.common` even though common/ is in the tree.
+  python3 "$DIR/system/manager/openpilot_package.py" "$DIR"
   sp_launch_timing "pythonpath_done"
 
   # hardware specific init

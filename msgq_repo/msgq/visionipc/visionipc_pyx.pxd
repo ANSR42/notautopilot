@@ -2,11 +2,11 @@
 #cython: language_level=3
 
 from .visionipc cimport VisionBuf as cppVisionBuf
-from .visionipc cimport cl_device_id, cl_context
 
+# Kept so older callers can still pass a context object. AGNOS 20 has no OpenCL,
+# and the client ignores it.
 cdef class CLContext:
-  cdef cl_device_id device_id
-  cdef cl_context context
+  pass
 
 cdef class VisionBuf:
   cdef cppVisionBuf * buf
