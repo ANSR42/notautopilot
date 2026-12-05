@@ -3,6 +3,36 @@ import numpy as np
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.tesla.values import CANBUS, CarControllerParams
 
+# DAS_steeringControl checksum byte. Same sum TeslaPilot's panda uses for 0x488.
+TESLA_STEERING_CHECKSUM_INDEX = 3
+TESLA_STEERING_CONTROL = 0x488
+
+
+def tesla_party_checksum(address: int, data: bytes | bytearray) -> int:
+  checksum = (address & 0xFF) + ((address >> 8) & 0xFF)
+  for index, byte in enumerate(data):
+    if index != TESLA_STEERING_CHECKSUM_INDEX:
+      checksum = (checksum + byte) & 0xFF
+  return checksum
+
+
+def with_tesla_3bit_steering_type(msg, control_type: int):
+  """Move DAS_steeringControlType into TeslaPilot's 3-bit field.
+
+  This tree's DBC still defines the signal as 2 bits at bits 7:6. On firmware
+  that reads 3 bits at bits 7:5, that 2-bit ANGLE_CONTROL value (0b01) is
+  LANE_KEEP_ASSIST (0b010). Stock lane keep cancels when the driver turns the
+  wheel. TeslaPilot writes the same numeric type as 3 bits, so ANGLE_CONTROL
+  stays angle control. NONE is the same bit pattern in both layouts.
+  """
+  address, data, bus = msg
+  if address != TESLA_STEERING_CONTROL:
+    return msg
+  raw = bytearray(data)
+  raw[2] = (raw[2] & 0x1F) | ((int(control_type) & 0x7) << 5)
+  raw[TESLA_STEERING_CHECKSUM_INDEX] = tesla_party_checksum(address, raw)
+  return address, bytes(raw), bus
+
 
 class TeslaCAN:
   def __init__(self, packer):

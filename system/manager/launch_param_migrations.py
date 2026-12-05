@@ -412,6 +412,9 @@ def apply_launch_param_migrations(params: ParamsLike, marker_path: Path | None =
 
 def main() -> int:
   try:
+    from openpilot.system.manager.openpilot_package import ensure_openpilot_package
+
+    ensure_openpilot_package(Path(__file__).resolve().parents[2])
     from openpilot.common.params import Params
 
     apply_launch_param_migrations(Params())

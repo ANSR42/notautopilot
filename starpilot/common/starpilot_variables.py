@@ -21,7 +21,7 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, EV_CAR as HYUNDAI_EV_
 from opendbc.car.interfaces import TORQUE_SUBSTITUTE_PATH, CarInterfaceBase, GearShifter
 from opendbc.car.mock.values import CAR as MOCK
 from opendbc.car.subaru.values import SUBARU_REDNECK_CRUISE_CARS, SUBARU_STOP_START_CARS, SubaruFlags
-from opendbc.car.tesla.values import CAR as TESLA_CAR, TeslaFlags
+from opendbc.car.tesla.values import CAR as TESLA_CAR, COOPERATIVE_STEERING_CARS, TeslaFlags
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaStarPilotFlags
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.constants import CV
@@ -1188,6 +1188,7 @@ class StarPilotVariables:
       "LaneChangeCloseGapSeconds", cast=float, condition=toggle.lane_change_close_gap, default=0.6, min=0.25, max=1.0,
     )
     toggle.nudgeless = self.get_value("NudgelessLaneChange", condition=toggle.lane_changes)
+    toggle.nudgeless_bsm_delay = self.get_value("NudgelessLaneChangeBsmDelay", condition=toggle.lane_changes and toggle.nudgeless)
     toggle.nudgeless_lane_change_only_when_engaged = self.get_value("NudgelessLaneChangeOnlyWhenEngaged", condition=toggle.lane_changes and toggle.nudgeless)
     toggle.one_lane_change = self.get_value("OneLaneChange", condition=toggle.lane_changes)
 
@@ -1622,7 +1623,7 @@ class StarPilotVariables:
 
     toggle.tesla_cooperative_steering = self.get_value(
       "TeslaCoopSteering",
-      condition=toggle.car_make == "tesla" and toggle.car_model == TESLA_CAR.TESLA_MODEL_3,
+      condition=toggle.car_make == "tesla" and toggle.car_model in COOPERATIVE_STEERING_CARS,
     )
     toggle.tesla_wake_on_can = self.get_value(
       "TeslaWakeOnCAN",

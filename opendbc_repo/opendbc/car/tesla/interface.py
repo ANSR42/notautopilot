@@ -3,7 +3,9 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.tesla.carcontroller import CarController
 from opendbc.car.tesla.carstate import CarState
 from opendbc.car.tesla.radar_interface import RadarInterface
-from opendbc.car.tesla.values import TeslaFlags, TeslaSafetyFlags, CANBUS, CAR, DBC, LEGACY_CARS
+from opendbc.car.tesla.values import (
+  TeslaFlags, TeslaSafetyFlags, CANBUS, CAR, DBC, LEGACY_CARS, COOPERATIVE_STEERING_CARS,
+)
 from opendbc.car.tesla.preap.interface import get_preap_accel_limits, get_preap_params
 
 
@@ -21,7 +23,9 @@ class CarInterface(CarInterfaceBase):
   @classmethod
   def get_params(cls, candidate, fingerprint, car_fw, alpha_long, is_release, docs, starpilot_toggles):
     ret = super().get_params(candidate, fingerprint, car_fw, alpha_long, is_release, docs, starpilot_toggles)
-    if candidate == CAR.TESLA_MODEL_3 and getattr(starpilot_toggles, "tesla_cooperative_steering", False):
+    # TeslaCoopSteering, default off. Same blend for Model 3 and Model Y.
+    # TeslaPilot leaves this always on; this fork keeps it behind the toggle.
+    if candidate in COOPERATIVE_STEERING_CARS and getattr(starpilot_toggles, "tesla_cooperative_steering", False):
       ret.safetyConfigs[0].safetyParam |= TeslaSafetyFlags.COOP_STEERING.value
     if (ret.flags & TeslaFlags.HAS_VEHICLE_BUS and
         getattr(starpilot_toggles, "tesla_aol_screen_tap_requested", False)):
