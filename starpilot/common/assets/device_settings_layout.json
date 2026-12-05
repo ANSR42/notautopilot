@@ -3407,6 +3407,18 @@
         "settings_tier": "simple"
       },
       {
+        "key": "ParkOffroad",
+        "label": "Offroad in Park",
+        "description": "For Tesla. After this ignition cycle has been in Drive or Reverse, holding Park while stopped and not engaged takes the device offroad and shows the trip summary (distance, engagement, and day/week totals). Shifting to Drive or Reverse brings openpilot back online. Neutral stays offroad. Off unless this is enabled. Does not change steering or braking.",
+        "picker_description": "Goes offroad in Park and shows the trip summary.",
+        "data_type": "bool",
+        "ui_type": "toggle",
+        "settings_tier": "simple",
+        "vehicle_makes": [
+          "Tesla"
+        ]
+      },
+      {
         "key": "TeslaCoopSteering",
         "label": "Tesla Cooperative Steering",
         "description": "For Tesla Model 3 and Model Y. While lateral control is on, driver torque above a 0.5 Nm deadzone adds steering-wheel angle (full request around 2.5 Nm) instead of fighting the wheel. A firm pull above 5 Nm disengages lateral control. Off unless this is enabled. Change while parked.",

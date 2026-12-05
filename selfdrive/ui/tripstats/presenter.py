@@ -46,6 +46,7 @@ class TripPresenter:
     tripstats.tick(
       recording, now, sample["speed"] if ui.started else 0.0, sample["engaged"] if recording else False,
       sample["state"], sample["alert_status"], sample["alert_type"], sample["route"],
+      sample["filtered"],
     )
     if not self._missed_checked and now - self._boot > 1.0 and not ui.started and self.drive is None:
       self._missed_checked = True
@@ -92,12 +93,14 @@ def _sample(ui) -> dict:
   gear_park = False
   state = alert_status = alert_type = ""
   route = ""
+  filtered = 0
   brand = getattr(getattr(ui, "CP", None), "brand", "") or ""
   valid = getattr(sm, "valid", {}) or {}
   if ui.started and valid.get("carState"):
     cs = sm["carState"]
     speed = max(0.0, float(getattr(cs, "vEgo", 0.0)))
     gear_park = getattr(cs, "gearShifter", None) == car.CarState.GearShifter.park
+    filtered = int(getattr(cs, "canFilteredFaults", 0) or 0)
   if ui.started and valid.get("selfdriveState"):
     ss = sm["selfdriveState"]
     engaged = bool(getattr(ss, "enabled", False))
@@ -112,6 +115,7 @@ def _sample(ui) -> dict:
   return {
     "tesla": brand == "tesla", "gear_park": gear_park, "engaged": engaged, "speed": speed,
     "state": state, "alert_status": alert_status, "alert_type": alert_type, "route": route,
+    "filtered": filtered,
   }
 
 

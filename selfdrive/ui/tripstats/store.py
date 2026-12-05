@@ -63,6 +63,7 @@ def _drive(d) -> dict:
   return {
     **d, "m": float(d["m"]), "e": float(d["e"]), "best_m": float(d.get("best_m") or 0),
     "end": float(d["end"]), "off": int(d["off"]), "ok": bool(d.get("ok")),
+    "ff": int(d.get("ff") or 0),
   }
 
 
@@ -144,10 +145,11 @@ def view(data: dict, open_drives=(), at: datetime | None = None, zone: tzinfo | 
     m, e = days.get(k, (0.0, 0.0))
     week.append({"id": k, "m": m, "e": e})
   tm, te = days.get(today.isoformat(), (0.0, 0.0))
+  wm, we = sum(d["m"] for d in week), sum(d["e"] for d in week)
   (lm, le), (cur, longest) = data["life"], streaks(days, today)
   return {
     "today_m": tm, "today_e": te, "today_pct": engaged_pct(te, tm),
-    "week_days": week,
+    "week_m": wm, "week_e": we, "week_pct": engaged_pct(we, wm), "week_days": week,
     "life_m": lm, "life_e": le, "pct": engaged_pct(le, lm), "longest_m": data["record_m"],
     "streak_days": max(data["streak_max"], longest), "streak_now": cur,
   }

@@ -16,7 +16,8 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
-BG = (7, 17, 27)
+BG = (0, 0, 0)
+CHECK = tc.TESLA_BLUE
 
 
 def _full_critical() -> bool:
@@ -38,7 +39,7 @@ def screen_rect() -> rl.Rectangle:
 
 
 def render(_rect: rl.Rectangle) -> None:
-  """Full-screen card, or a small chip. The card covers every home widget."""
+  """Trip card: the whole mici screen, or a bottom banner on a tall screen. Tap dismisses it."""
   if presenter.drive is None:
     return
   if _full_critical():
@@ -46,10 +47,12 @@ def render(_rect: rl.Rectangle) -> None:
   screen = screen_rect()
   events = gui_app.mouse_events
   if presenter.visible:
-    if any(ev.left_released and _hit(screen, ev) for ev in events):
+    bx, by, bw, bh = tc.banner_rect(screen.width, screen.height)
+    banner = rl.Rectangle(screen.x + bx, screen.y + by, bw, bh)
+    if any(ev.left_released and _hit(banner, ev) for ev in events):
       presenter.tap()
       gui_app.mouse_events[:] = []
-    _draw_card(screen)
+    _draw_card(banner)
     return
   chip_w = 168.0 if screen.height <= 360 else 280.0
   chip_h = 36.0 if screen.height <= 360 else 56.0
@@ -77,6 +80,8 @@ def _draw_card(rect: rl.Rectangle) -> None:
   rl.draw_rectangle(int(rect.x), int(rect.y), int(rect.width), int(rect.height), rl.Color(*BG, 255))
   tx, ty, tsize = layout["title"]
   rl.draw_text_ex(bold, presenter.headline, rl.Vector2(rect.x + tx, rect.y + ty), tsize, 0, rl.WHITE)
+  title_w = measure_text_cached(bold, presenter.headline, tsize).x
+  _draw_check(rect.x + tx + title_w + tsize * 0.45, rect.y + ty + tsize * 0.55, tsize * 0.32)
   for col in layout["columns"]:
     value, unit, label = col["value"], col["unit"], col["label"]
     vw = measure_text_cached(bold, value, col["value_size"]).x
@@ -93,9 +98,50 @@ def _draw_card(rect: rl.Rectangle) -> None:
       )
     lw = measure_text_cached(roman, label, col["label_size"]).x
     rl.draw_text_ex(roman, label, rl.Vector2(rect.x + col["center"] - lw / 2, rect.y + col["label_y"]), col["label_size"], 0, rl.Color(255, 255, 255, 210))
-  bx, by, bw, bh = layout["timeline"]
-  rl.draw_rectangle_rounded(rl.Rectangle(rect.x + bx, rect.y + by, bw, bh), 1.0, 8, rl.Color(255, 255, 255, 36))
-  for x, y, w, h, status in layout["segments"]:
-    rgb = COLORS[status]
-    rl.draw_rectangle(int(rect.x + x), int(rect.y + y), max(1, int(w)), int(h), rl.Color(*rgb, 255))
+  _draw_timeline(rect.x, rect.y, layout["timeline"], layout["segments"])
+  _draw_totals(rect, layout, stats, bool(ui_state.is_metric), roman, bold)
   rl.end_scissor_mode()
+
+
+def _draw_check(cx: float, cy: float, r: float) -> None:
+  """TeslaPilot's blue check at the end of the trip title."""
+  rl.draw_circle(int(cx), int(cy), r, rl.Color(*CHECK, 255))
+  t = max(2.0, r * 0.22)
+  p1 = rl.Vector2(cx - r * 0.42, cy + r * 0.02)
+  p2 = rl.Vector2(cx - r * 0.10, cy + r * 0.34)
+  p3 = rl.Vector2(cx + r * 0.46, cy - r * 0.32)
+  rl.draw_line_ex(p1, p2, t, rl.WHITE)
+  rl.draw_line_ex(p2, p3, t, rl.WHITE)
+
+
+def _draw_timeline(origin_x: float, origin_y: float, bar, segments) -> None:
+  """Comma-connect bar. Disengaged driving is blue, and the rounded ends keep that color."""
+  bx, by, bw, bh = bar
+  x, y = origin_x + bx, origin_y + by
+  if not segments:
+    rl.draw_rectangle_rounded(rl.Rectangle(x, y, bw, bh), 1.0, 8, rl.Color(*COLORS[0], 255))
+    return
+  first = COLORS[segments[0][4]]
+  last = COLORS[segments[-1][4]]
+  rl.draw_rectangle_rounded(rl.Rectangle(x, y, bh, bh), 1.0, 8, rl.Color(*first, 255))
+  rl.draw_rectangle_rounded(rl.Rectangle(x + bw - bh, y, bh, bh), 1.0, 8, rl.Color(*last, 255))
+  inner_lo, inner_hi = x + bh / 2, x + bw - bh / 2
+  for sx, sy, sw, sh, status in segments:
+    x0 = max(origin_x + sx, inner_lo)
+    x1 = min(origin_x + sx + sw, inner_hi)
+    if x1 > x0:
+      rl.draw_rectangle(int(x0), int(origin_y + sy), max(1, int(x1 - x0)), int(sh), rl.Color(*COLORS[status], 255))
+
+
+def _draw_totals(rect, layout, stats, metric: bool, roman, bold) -> None:
+  bx, by, bw, bh = layout["timeline"]
+  y = by + bh + (8.0 if rect.height <= 360 else 16.0)
+  size = 22 if rect.height <= 360 else 28
+  if y + size > rect.height - 2:
+    return
+  x = rect.x + bx
+  for label, value in tc.total_pairs(stats, metric):
+    rl.draw_text_ex(roman, label, rl.Vector2(x, rect.y + y + 2), size, 0, rl.Color(200, 200, 200, 255))
+    lw = measure_text_cached(roman, label, size).x
+    rl.draw_text_ex(bold, value, rl.Vector2(x + lw + 10, rect.y + y), size, 0, rl.WHITE)
+    x += bw / 2
