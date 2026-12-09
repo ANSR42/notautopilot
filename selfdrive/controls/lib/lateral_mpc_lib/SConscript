@@ -1,3 +1,5 @@
+import sys
+
 Import('env', 'envCython', 'arch', 'msgq_python', 'common_python', 'np_version')
 
 gen = "c_generated_code"
@@ -61,7 +63,7 @@ lenv.Clean(generated_files, Dir(gen))
 
 generated_lat = lenv.Command(generated_files,
                              source_list,
-                             f"cd {Dir('.').abspath} && python3 lat_mpc.py")
+                             f"cd {Dir('.').abspath} && {sys.executable} lat_mpc.py")
 lenv.Depends(generated_lat, [msgq_python, common_python])
 
 lenv["CFLAGS"].append("-DACADOS_WITH_QPOASES")
