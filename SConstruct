@@ -129,29 +129,73 @@ elif arch == "aarch64" and AGNOS:
   arch = "larch64"
 assert arch in ["larch64", "aarch64", "x86_64", "Darwin"]
 
-# AGNOS 19.6 ships native dependencies as versioned Python packages. Link
-# Cap'n Proto statically from that managed package so release binaries don't
-# depend on the removed libcapnp-1.0.2.so system library.
-try:
-  capnproto = importlib.import_module("capnproto")
-except ModuleNotFoundError:
-  capnproto = None
-try:
-  ffmpeg = importlib.import_module("ffmpeg")
-except ModuleNotFoundError:
-  ffmpeg = None
+# AGNOS ships native dependencies as versioned Python packages. Cap'n Proto is
+# linked statically from that package so release binaries don't depend on the
+# removed libcapnp system library. AGNOS 20.6 also dropped the system headers
+# for eigen, libusb, zeromq, and zstd; those live under the managed venv
+# (site-packages/<pkg>/install). Desktop and CI builds keep using distro
+# packages when the modules are not installed.
+def _optional_module(name):
+  try:
+    return importlib.import_module(name)
+  except ModuleNotFoundError:
+    return None
 
-capnproto_include_dirs = [capnproto.INCLUDE_DIR] if capnproto is not None else []
-capnproto_lib_dirs = [capnproto.LIB_DIR] if capnproto is not None else []
-ffmpeg_include_dirs = [ffmpeg.INCLUDE_DIR] if ffmpeg is not None else []
-ffmpeg_lib_dirs = [ffmpeg.LIB_DIR] if ffmpeg is not None else []
+capnproto = _optional_module("capnproto")
+ffmpeg = _optional_module("ffmpeg")
+managed_deps = [
+  pkg for pkg in (
+    capnproto,
+    ffmpeg,
+    _optional_module("eigen"),
+    _optional_module("libusb"),
+    _optional_module("zeromq"),
+    _optional_module("zstd"),
+  ) if pkg is not None
+]
 
-# Cross-builds install managed dependencies in /work/.venv-linux-arm64, but
-# comma devices expose the same packages from /usr/local/venv. Never embed the
-# host/container mount path in release binaries.
-ffmpeg_runtime_lib_dirs = ffmpeg_lib_dirs
-if arch == "larch64" and ffmpeg is not None:
-  ffmpeg_runtime_lib_dirs = [os.path.join("/usr/local/venv", os.path.relpath(ffmpeg.LIB_DIR, sys.prefix))]
+def _existing_dir(path):
+  return bool(path) and os.path.isdir(path)
+
+managed_include_dirs = [
+  pkg.INCLUDE_DIR for pkg in managed_deps
+  if _existing_dir(getattr(pkg, "INCLUDE_DIR", None))
+]
+
+def _linkable_lib_dirs(package):
+  lib_dir = getattr(package, "LIB_DIR", None)
+  if not _existing_dir(lib_dir):
+    return []
+  try:
+    names = os.listdir(lib_dir)
+  except OSError:
+    return []
+  # eigen's LIB_DIR is the header install root, not a library directory.
+  if any(name.startswith("lib") for name in names):
+    return [lib_dir]
+  return []
+
+managed_lib_dirs = [lib for pkg in managed_deps for lib in _linkable_lib_dirs(pkg)]
+
+def _runtime_lib_dir(lib_dir):
+  # Cross-builds install managed dependencies in a host venv, but comma
+  # devices expose the same packages from /usr/local/venv. Never embed the
+  # host/container mount path in release binaries.
+  if arch != "larch64":
+    return lib_dir
+  rel = os.path.relpath(lib_dir, sys.prefix)
+  if rel.startswith(".."):
+    return lib_dir
+  return os.path.join("/usr/local/venv", rel)
+
+def _has_shared_libs(lib_dir):
+  try:
+    names = os.listdir(lib_dir)
+  except OSError:
+    return False
+  return any(name.endswith(".so") or ".so." in name or name.endswith(".dylib") for name in names)
+
+managed_runtime_lib_dirs = [_runtime_lib_dir(lib) for lib in managed_lib_dirs if _has_shared_libs(lib)]
 
 # The managed native-dependency packages keep their tools inside the package
 # instead of installing them into /usr/local/venv/bin. cereal invokes capnpc
@@ -181,7 +225,14 @@ lenv = {
 
   "ACADOS_SOURCE_DIR": Dir("#third_party/acados").abspath,
   "ACADOS_PYTHON_INTERFACE_PATH": Dir("#third_party/acados/acados_template").abspath,
-  "TERA_PATH": Dir("#").abspath + f"/third_party/acados/{arch}/t_renderer"
+  "TERA_PATH": Dir("#").abspath + f"/third_party/acados/{arch}/t_renderer",
+  # Prebuilt acados libs are per-arch. The generated MPC Makefile -L path
+  # must be that directory; third_party/acados/lib does not exist.
+  "ACADOS_LIB_DIR": os.path.join(Dir("#third_party/acados").abspath, arch, "lib"),
+  # AGNOS has clang and not gcc. Nested codegen (and make -C c_generated_code)
+  # inherits this environment.
+  "CC": cc,
+  "CXX": cxx,
 }
 
 # Allow callers to override cache/temp dirs used by subprocesses (e.g. tinygrad model compilation).
@@ -308,7 +359,7 @@ env = Environment(
   # Managed dependencies must precede the compatibility sysroot. The sysroot
   # can intentionally retain legacy libraries for C3 support, but new release
   # binaries must link against the versions shipped in the managed venv.
-  CPPPATH=capnproto_include_dirs + ffmpeg_include_dirs + cpppath + [
+  CPPPATH=managed_include_dirs + cpppath + [
     "#",
     "#third_party/acados/include",
     "#third_party/acados/include/blasfeo/include",
@@ -327,11 +378,11 @@ env = Environment(
   RANLIB=ranlib,
   LINKFLAGS=ldflags,
 
-  RPATH=ffmpeg_runtime_lib_dirs + rpath,
+  RPATH=managed_runtime_lib_dirs + rpath,
 
   CFLAGS=["-std=gnu11"] + cflags,
   CXXFLAGS=["-std=c++1z"] + cxxflags,
-  LIBPATH=capnproto_lib_dirs + ffmpeg_lib_dirs + libpath + [
+  LIBPATH=managed_lib_dirs + libpath + [
     "#msgq_repo",
     "#third_party",
     "#selfdrive/pandad",
