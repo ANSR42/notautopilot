@@ -8,6 +8,7 @@ import platform
 import numpy as np
 
 import SCons.Errors
+from SCons.Defaults import _stripixes
 
 SCons.Warnings.warningAsException(True)
 
@@ -143,16 +144,19 @@ def _optional_module(name):
 
 capnproto = _optional_module("capnproto")
 ffmpeg = _optional_module("ffmpeg")
-managed_deps = [
-  pkg for pkg in (
-    capnproto,
-    ffmpeg,
-    _optional_module("eigen"),
-    _optional_module("libusb"),
-    _optional_module("zeromq"),
-    _optional_module("zstd"),
-  ) if pkg is not None
-]
+eigen = _optional_module("eigen")
+libusb = _optional_module("libusb")
+zeromq = _optional_module("zeromq")
+zstd = _optional_module("zstd")
+_packages = {
+  "capnproto": capnproto,
+  "ffmpeg": ffmpeg,
+  "eigen": eigen,
+  "libusb": libusb,
+  "zeromq": zeromq,
+  "zstd": zstd,
+}
+managed_deps = [pkg for pkg in _packages.values() if pkg is not None]
 
 def _existing_dir(path):
   return bool(path) and os.path.isdir(path)
@@ -162,20 +166,77 @@ managed_include_dirs = [
   if _existing_dir(getattr(pkg, "INCLUDE_DIR", None))
 ]
 
-def _linkable_lib_dirs(package):
-  lib_dir = getattr(package, "LIB_DIR", None)
-  if not _existing_dir(lib_dir):
-    return []
+def _dir_entries(path):
   try:
-    names = os.listdir(lib_dir)
+    return os.listdir(path)
   except OSError:
     return []
-  # eigen's LIB_DIR is the header install root, not a library directory.
-  if any(name.startswith("lib") for name in names):
-    return [lib_dir]
-  return []
 
-managed_lib_dirs = [lib for pkg in managed_deps for lib in _linkable_lib_dirs(pkg)]
+def _is_library_file(name):
+  return name.startswith("lib") and (
+    name.endswith(".a") or name.endswith(".so") or ".so." in name or name.endswith(".dylib")
+  )
+
+def _has_library_files(path):
+  return any(_is_library_file(name) for name in _dir_entries(path))
+
+def _candidate_lib_dirs(package, dist_name):
+  # A package's LIB_DIR is usually install/lib. Some packages point LIB_DIR at
+  # the install root, with the archives one level down. Also probe the AGNOS
+  # managed venv directly so on-device scons still finds them when the module
+  # import does not.
+  dirs = []
+  if package is not None:
+    lib_dir = getattr(package, "LIB_DIR", None)
+    if _existing_dir(lib_dir):
+      dirs.append(lib_dir)
+      nested = os.path.join(lib_dir, "lib")
+      if _existing_dir(nested):
+        dirs.append(nested)
+  pyver = f"python{sys.version_info.major}.{sys.version_info.minor}"
+  for root in (sys.prefix, "/usr/local/venv"):
+    install = os.path.join(root, "lib", pyver, "site-packages", dist_name, "install")
+    for path in (os.path.join(install, "lib"), install):
+      if _existing_dir(path):
+        dirs.append(path)
+  unique = []
+  seen = set()
+  for path in dirs:
+    if path not in seen:
+      seen.add(path)
+      unique.append(path)
+  return unique
+
+def _package_lib_dir(package, dist_name):
+  for path in _candidate_lib_dirs(package, dist_name):
+    if _has_library_files(path):
+      return path
+  return None
+
+managed_lib_dirs = []
+for _dist_name, _package in _packages.items():
+  _lib_dir = _package_lib_dir(_package, _dist_name)
+  if _lib_dir:
+    managed_lib_dirs.append(_lib_dir)
+
+# AGNOS 20.6 ships static archives for these. -lzmq otherwise binds whatever
+# libzmq.so is on the linker's search path and records NEEDED libzmq.so.5,
+# which is not installed. pyzmq's private copy is not that SONAME. Linking
+# the archive by path keeps the shared library out of the binary.
+_STATIC_ARCHIVES = {
+  "zmq": ("zeromq", "libzmq.a"),
+  "usb-1.0": ("libusb", "libusb-1.0.a"),
+  "zstd": ("zstd", "libzstd.a"),
+  "capnp": ("capnproto", "libcapnp.a"),
+  "kj": ("capnproto", "libkj.a"),
+}
+managed_static = {}
+for _link_name, (_dist_name, _filename) in _STATIC_ARCHIVES.items():
+  for _path in _candidate_lib_dirs(_packages[_dist_name], _dist_name):
+    _archive = os.path.join(_path, _filename)
+    if os.path.isfile(_archive):
+      managed_static[_link_name] = _archive
+      break
 
 def _runtime_lib_dir(lib_dir):
   # Cross-builds install managed dependencies in a host venv, but comma
@@ -201,18 +262,12 @@ def _ffmpeg_ships_shared_avcodec(package):
   # Shared libavcodec already contains x264, either linked in (AGNOS 20.6
   # venv ffmpeg, comma-deps-ffmpeg) or via its own DT_NEEDED. A static
   # libavcodec.a still needs a separate -lx264. Distro ffmpeg is shared.
-  if package is None:
-    return True
-  lib_dir = getattr(package, "LIB_DIR", None)
-  if not _existing_dir(lib_dir):
-    return True
-  try:
-    names = os.listdir(lib_dir)
-  except OSError:
+  lib_dir = _package_lib_dir(package, "ffmpeg")
+  if not lib_dir:
     return True
   return any(
     name.startswith("libavcodec.so") or (name.startswith("libavcodec") and name.endswith(".dylib"))
-    for name in names
+    for name in _dir_entries(lib_dir)
   )
 
 link_x264 = not _ffmpeg_ships_shared_avcodec(ffmpeg)
@@ -416,6 +471,23 @@ env = Environment(
   toolpath=["#site_scons/site_tools", "#rednose_repo/site_scons/site_tools"],
 )
 
+def _libflags(target, source, env, for_signature):
+  libs = []
+  for lib in env.Flatten(env.get("LIBS", [])):
+    archive = managed_static.get(lib) if isinstance(lib, str) else None
+    libs.append(File(archive) if archive else lib)
+  return _stripixes(
+    env["LIBLINKPREFIX"],
+    libs,
+    env["LIBLINKSUFFIX"],
+    env["LIBPREFIXES"],
+    env["LIBSUFFIXES"],
+    env,
+    env["LIBLITERALPREFIX"],
+  )
+
+env["_LIBFLAGS"] = _libflags
+
 if arch == "Darwin":
   # RPATH is not supported on macOS, instead use the linker flags
   darwin_rpath_link_flags = [f"-Wl,-rpath,{path}" for path in env["RPATH"]]
@@ -481,12 +553,12 @@ SConscript(['opendbc_repo/SConscript'], exports={'env': env_swaglog})
 SConscript(['cereal/SConscript'])
 
 Import('socketmaster', 'msgq')
-if capnproto is not None:
+if "capnp" in managed_static and "kj" in managed_static:
   messaging = [
     socketmaster,
     msgq,
-    File(os.path.join(capnproto.LIB_DIR, "libcapnp.a")),
-    File(os.path.join(capnproto.LIB_DIR, "libkj.a")),
+    File(managed_static["capnp"]),
+    File(managed_static["kj"]),
   ]
 else:
   messaging = [socketmaster, msgq, 'capnp', 'kj']
