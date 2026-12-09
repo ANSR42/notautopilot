@@ -1,7 +1,13 @@
-Import('env', 'arch', 'messaging', 'common', 'visionipc')
+Import('env', 'arch', 'messaging', 'common', 'visionipc', 'link_x264')
 
-libs = [common, messaging, visionipc,
-        'avformat', 'avcodec', 'swresample', 'avutil', 'x264',
+# loggerd talks to ffmpeg through libavcodec. It does not call x264 itself.
+# Shared libavcodec (AGNOS 20.6 venv ffmpeg, comma-deps-ffmpeg, distro
+# packages) already includes x264, and AGNOS has no separate libx264.
+ffmpeg_libs = ['avformat', 'avcodec', 'swresample', 'avutil']
+if link_x264:
+  ffmpeg_libs.append('x264')
+
+libs = [common, messaging, visionipc] + ffmpeg_libs + [
         'pthread', 'z', 'm', 'zstd']
 
 src = ['logger.cc', 'zstd_writer.cc', 'video_writer.cc', 'encoder/encoder.cc', 'encoder/v4l_encoder.cc', 'encoder/jpeg_encoder.cc']
@@ -19,7 +25,7 @@ logger_lib = env.Library('logger', src)
 libs.insert(0, logger_lib)
 
 env.Program('loggerd', ['loggerd.cc'], LIBS=libs)
-env.Program('encoderd', ['encoderd.cc'], LIBS=libs + ["jpeg"])
+env.Program('encoderd', ['encoderd.cc'], LIBS=libs)
 env.Program('bootlog.cc', LIBS=libs)
 
 if GetOption('extras'):

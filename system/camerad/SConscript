@@ -1,6 +1,8 @@
 Import('env', 'arch', 'messaging', 'common', 'visionipc')
 
-libs = ['m', 'pthread', common, 'jpeg', 'yuv', messaging, visionipc, 'atomic']
+# AGNOS 20.6 ships libjpeg.so.8 only. camerad does not call libjpeg; the
+# previous -ljpeg was an unused link and fails the device link.
+libs = ['m', 'pthread', common, 'yuv', messaging, visionipc, 'atomic']
 
 if arch != "Darwin":
   camera_obj = env.Object(['cameras/camera_qcom2.cc', 'cameras/camera_common.cc', 'cameras/spectra.cc',
