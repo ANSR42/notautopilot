@@ -197,6 +197,26 @@ def _has_shared_libs(lib_dir):
 
 managed_runtime_lib_dirs = [_runtime_lib_dir(lib) for lib in managed_lib_dirs if _has_shared_libs(lib)]
 
+def _ffmpeg_ships_shared_avcodec(package):
+  # Shared libavcodec already contains x264, either linked in (AGNOS 20.6
+  # venv ffmpeg, comma-deps-ffmpeg) or via its own DT_NEEDED. A static
+  # libavcodec.a still needs a separate -lx264. Distro ffmpeg is shared.
+  if package is None:
+    return True
+  lib_dir = getattr(package, "LIB_DIR", None)
+  if not _existing_dir(lib_dir):
+    return True
+  try:
+    names = os.listdir(lib_dir)
+  except OSError:
+    return True
+  return any(
+    name.startswith("libavcodec.so") or (name.startswith("libavcodec") and name.endswith(".dylib"))
+    for name in names
+  )
+
+link_x264 = not _ffmpeg_ships_shared_avcodec(ffmpeg)
+
 # The managed native-dependency packages keep their tools inside the package
 # instead of installing them into /usr/local/venv/bin. cereal invokes capnpc
 # directly while SConscript files are evaluated, so make the packaged tools
@@ -440,7 +460,7 @@ else:
 np_version = SCons.Script.Value(np.__version__)
 Export('envCython', 'np_version')
 
-Export('env', 'arch', 'real_arch')
+Export('env', 'arch', 'real_arch', 'link_x264')
 
 # Build common module
 SConscript(['common/SConscript'])
