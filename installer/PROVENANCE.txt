@@ -30,7 +30,8 @@ executes /tmp/installer. While /data/continue.sh exists, boot skips setup.
 The parked names libEGL.so.1 and libGLESv2.so.2 are not these DT_NEEDED
 strings. ldd was not run. This ELF was not executed.
 
-launch_env.sh defaults AGNOS_VERSION to 20.6.1, the AGNOS that StarPilotHQ
-stable pins, and system/hardware/tici/agnos.json matches stable's manifest.
-It still accepts the measured 19.9 and every 20.x /VERSION, so boot does not
-flash system/hardware/tici/agnos.json on a device that already runs one.
+launch_env.sh defaults AGNOS_VERSION to 20.8.3, the AGNOS that StarPilotHQ
+stable 8809f9f pins, and system/hardware/tici/agnos.json matches that
+manifest. It still accepts the measured 19.9 and every 20.x /VERSION, so
+boot does not flash system/hardware/tici/agnos.json on a device that already
+runs one.

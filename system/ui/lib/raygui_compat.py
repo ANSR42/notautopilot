@@ -1,6 +1,6 @@
 """Raygui calls for the raylib 6 pyray that AGNOS 20 ships.
 
-AGNOS 20.5 and 20.6 build comma-deps-raylib 6. Raylib itself is still there
+AGNOS 20.5 through 20.8 build comma-deps-raylib 6. Raylib itself is still there
 (draw calls, fonts, TextureFilter). Raygui is not, so pyray has no
 gui_set_style, gui_label, or GuiTextAlignment. Raylib 5 devices still have
 those attributes; this only fills in what is missing.

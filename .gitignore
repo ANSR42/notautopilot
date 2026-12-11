@@ -16,6 +16,7 @@ a.out
 .host_runtime/
 .comma_sysroot/
 .venv-linux-arm64/
+.agnos_build_deps/
 compiledmodels/
 
 /docs_site/

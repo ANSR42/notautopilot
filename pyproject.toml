@@ -29,9 +29,14 @@ dependencies = [
   "setuptools",
   "numpy >=2.0",
 
-  # AGNOS 19.6 native build dependencies
+  # AGNOS 20.8 native build dependencies. StarPilot's 20.8.3 image does not
+  # install comma-deps-zeromq, and eigen/libusb may only be extras.
   "comma-deps-capnproto; python_version >= '3.12'",
   "comma-deps-ffmpeg; python_version >= '3.12'",
+  "comma-deps-eigen; python_version >= '3.12'",
+  "comma-deps-libusb; python_version >= '3.12'",
+  "comma-deps-zeromq; python_version >= '3.12'",
+  "comma-deps-zstd; python_version >= '3.12'",
   "libdatachannel-py>=2026.1.0.dev2; python_version >= '3.12'",
 
   # body / webrtcd

@@ -1,5 +1,6 @@
 import os
 import importlib
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import platform
 import numpy as np
 
 import SCons.Errors
+from SCons.Defaults import _stripixes
 
 SCons.Warnings.warningAsException(True)
 
@@ -129,29 +131,160 @@ elif arch == "aarch64" and AGNOS:
   arch = "larch64"
 assert arch in ["larch64", "aarch64", "x86_64", "Darwin"]
 
-# AGNOS 19.6 ships native dependencies as versioned Python packages. Link
-# Cap'n Proto statically from that managed package so release binaries don't
-# depend on the removed libcapnp-1.0.2.so system library.
-try:
-  capnproto = importlib.import_module("capnproto")
-except ModuleNotFoundError:
-  capnproto = None
-try:
-  ffmpeg = importlib.import_module("ffmpeg")
-except ModuleNotFoundError:
-  ffmpeg = None
+# AGNOS 20.8 keeps native deps in the managed venv, not in apt. StarPilot's
+# 20.8.3 image omits comma-deps-zeromq (its msgq no longer links libzmq) and
+# may omit eigen and libusb. Install those wheels into the checkout before
+# importing them. Desktop builds skip this and use distro packages.
+_repo_root = Dir("#").abspath
+# Load by path. Importing openpilot.system.hardware pulls in cereal and the
+# device hardware package, which are not built yet at scons configure time.
+_deps_spec = importlib.util.spec_from_file_location(
+  "agnos_build_deps",
+  os.path.join(_repo_root, "system/hardware/tici/agnos_build_deps.py"),
+)
+_agnos_build_deps = importlib.util.module_from_spec(_deps_spec)
+_deps_spec.loader.exec_module(_agnos_build_deps)
+_agnos_build_deps.ensure_agnos_build_deps(_repo_root, agnos=AGNOS or os.path.isfile("/AGNOS"))
 
-capnproto_include_dirs = [capnproto.INCLUDE_DIR] if capnproto is not None else []
-capnproto_lib_dirs = [capnproto.LIB_DIR] if capnproto is not None else []
-ffmpeg_include_dirs = [ffmpeg.INCLUDE_DIR] if ffmpeg is not None else []
-ffmpeg_lib_dirs = [ffmpeg.LIB_DIR] if ffmpeg is not None else []
+# Cap'n Proto is linked statically from its managed package so release binaries
+# don't depend on the removed libcapnp system library. eigen, libusb, zeromq,
+# and zstd headers live under site-packages/<pkg>/install when those modules
+# import. Desktop and CI builds keep using distro packages otherwise.
+def _optional_module(name):
+  try:
+    return importlib.import_module(name)
+  except ModuleNotFoundError:
+    return None
 
-# Cross-builds install managed dependencies in /work/.venv-linux-arm64, but
-# comma devices expose the same packages from /usr/local/venv. Never embed the
-# host/container mount path in release binaries.
-ffmpeg_runtime_lib_dirs = ffmpeg_lib_dirs
-if arch == "larch64" and ffmpeg is not None:
-  ffmpeg_runtime_lib_dirs = [os.path.join("/usr/local/venv", os.path.relpath(ffmpeg.LIB_DIR, sys.prefix))]
+capnproto = _optional_module("capnproto")
+ffmpeg = _optional_module("ffmpeg")
+eigen = _optional_module("eigen")
+libusb = _optional_module("libusb")
+zeromq = _optional_module("zeromq")
+zstd = _optional_module("zstd")
+_packages = {
+  "capnproto": capnproto,
+  "ffmpeg": ffmpeg,
+  "eigen": eigen,
+  "libusb": libusb,
+  "zeromq": zeromq,
+  "zstd": zstd,
+}
+managed_deps = [pkg for pkg in _packages.values() if pkg is not None]
+
+def _existing_dir(path):
+  return bool(path) and os.path.isdir(path)
+
+managed_include_dirs = [
+  pkg.INCLUDE_DIR for pkg in managed_deps
+  if _existing_dir(getattr(pkg, "INCLUDE_DIR", None))
+]
+
+def _dir_entries(path):
+  try:
+    return os.listdir(path)
+  except OSError:
+    return []
+
+def _is_library_file(name):
+  return name.startswith("lib") and (
+    name.endswith(".a") or name.endswith(".so") or ".so." in name or name.endswith(".dylib")
+  )
+
+def _has_library_files(path):
+  return any(_is_library_file(name) for name in _dir_entries(path))
+
+def _candidate_lib_dirs(package, dist_name):
+  # A package's LIB_DIR is usually install/lib. Some packages point LIB_DIR at
+  # the install root, with the archives one level down. Also probe the AGNOS
+  # managed venv directly so on-device scons still finds them when the module
+  # import does not.
+  dirs = []
+  if package is not None:
+    lib_dir = getattr(package, "LIB_DIR", None)
+    if _existing_dir(lib_dir):
+      dirs.append(lib_dir)
+      nested = os.path.join(lib_dir, "lib")
+      if _existing_dir(nested):
+        dirs.append(nested)
+  pyver = f"python{sys.version_info.major}.{sys.version_info.minor}"
+  for root in (sys.prefix, "/usr/local/venv"):
+    install = os.path.join(root, "lib", pyver, "site-packages", dist_name, "install")
+    for path in (os.path.join(install, "lib"), install):
+      if _existing_dir(path):
+        dirs.append(path)
+  unique = []
+  seen = set()
+  for path in dirs:
+    if path not in seen:
+      seen.add(path)
+      unique.append(path)
+  return unique
+
+def _package_lib_dir(package, dist_name):
+  for path in _candidate_lib_dirs(package, dist_name):
+    if _has_library_files(path):
+      return path
+  return None
+
+managed_lib_dirs = []
+for _dist_name, _package in _packages.items():
+  _lib_dir = _package_lib_dir(_package, _dist_name)
+  if _lib_dir:
+    managed_lib_dirs.append(_lib_dir)
+
+# AGNOS 20.8 ships static archives for these. -lzmq otherwise binds whatever
+# libzmq.so is on the linker's search path and records NEEDED libzmq.so.5,
+# which is not installed. pyzmq 27's private copy is libzmq-<hash>.so.5.2.5,
+# not libzmq.so.5. Linking the archive by path keeps that SONAME out of the binary.
+_STATIC_ARCHIVES = {
+  "zmq": ("zeromq", "libzmq.a"),
+  "usb-1.0": ("libusb", "libusb-1.0.a"),
+  "zstd": ("zstd", "libzstd.a"),
+  "capnp": ("capnproto", "libcapnp.a"),
+  "kj": ("capnproto", "libkj.a"),
+}
+managed_static = {}
+for _link_name, (_dist_name, _filename) in _STATIC_ARCHIVES.items():
+  for _path in _candidate_lib_dirs(_packages[_dist_name], _dist_name):
+    _archive = os.path.join(_path, _filename)
+    if os.path.isfile(_archive):
+      managed_static[_link_name] = _archive
+      break
+
+def _runtime_lib_dir(lib_dir):
+  # Cross-builds install managed dependencies in a host venv, but comma
+  # devices expose the same packages from /usr/local/venv. Never embed the
+  # host/container mount path in release binaries.
+  if arch != "larch64":
+    return lib_dir
+  rel = os.path.relpath(lib_dir, sys.prefix)
+  if rel.startswith(".."):
+    return lib_dir
+  return os.path.join("/usr/local/venv", rel)
+
+def _has_shared_libs(lib_dir):
+  try:
+    names = os.listdir(lib_dir)
+  except OSError:
+    return False
+  return any(name.endswith(".so") or ".so." in name or name.endswith(".dylib") for name in names)
+
+managed_runtime_lib_dirs = [_runtime_lib_dir(lib) for lib in managed_lib_dirs if _has_shared_libs(lib)]
+
+def _ffmpeg_ships_shared_avcodec(package):
+  # comma-deps-ffmpeg 7.1 on AGNOS 20.8 is a shared libavcodec with x264
+  # already linked in, and there is no separate libx264. A static
+  # libavcodec.a still needs -lx264. Distro ffmpeg is shared.
+  lib_dir = _package_lib_dir(package, "ffmpeg")
+  if not lib_dir:
+    return True
+  return any(
+    name.startswith("libavcodec.so") or (name.startswith("libavcodec") and name.endswith(".dylib"))
+    for name in _dir_entries(lib_dir)
+  )
+
+link_x264 = not _ffmpeg_ships_shared_avcodec(ffmpeg)
 
 # The managed native-dependency packages keep their tools inside the package
 # instead of installing them into /usr/local/venv/bin. cereal invokes capnpc
@@ -181,7 +314,14 @@ lenv = {
 
   "ACADOS_SOURCE_DIR": Dir("#third_party/acados").abspath,
   "ACADOS_PYTHON_INTERFACE_PATH": Dir("#third_party/acados/acados_template").abspath,
-  "TERA_PATH": Dir("#").abspath + f"/third_party/acados/{arch}/t_renderer"
+  "TERA_PATH": Dir("#").abspath + f"/third_party/acados/{arch}/t_renderer",
+  # Prebuilt acados libs are per-arch. The generated MPC Makefile -L path
+  # must be that directory; third_party/acados/lib does not exist.
+  "ACADOS_LIB_DIR": os.path.join(Dir("#third_party/acados").abspath, arch, "lib"),
+  # AGNOS has clang and not gcc. Nested codegen (and make -C c_generated_code)
+  # inherits this environment.
+  "CC": cc,
+  "CXX": cxx,
 }
 
 # Allow callers to override cache/temp dirs used by subprocesses (e.g. tinygrad model compilation).
@@ -308,7 +448,7 @@ env = Environment(
   # Managed dependencies must precede the compatibility sysroot. The sysroot
   # can intentionally retain legacy libraries for C3 support, but new release
   # binaries must link against the versions shipped in the managed venv.
-  CPPPATH=capnproto_include_dirs + ffmpeg_include_dirs + cpppath + [
+  CPPPATH=managed_include_dirs + cpppath + [
     "#",
     "#third_party/acados/include",
     "#third_party/acados/include/blasfeo/include",
@@ -327,11 +467,11 @@ env = Environment(
   RANLIB=ranlib,
   LINKFLAGS=ldflags,
 
-  RPATH=ffmpeg_runtime_lib_dirs + rpath,
+  RPATH=managed_runtime_lib_dirs + rpath,
 
   CFLAGS=["-std=gnu11"] + cflags,
   CXXFLAGS=["-std=c++1z"] + cxxflags,
-  LIBPATH=capnproto_lib_dirs + ffmpeg_lib_dirs + libpath + [
+  LIBPATH=managed_lib_dirs + libpath + [
     "#msgq_repo",
     "#third_party",
     "#selfdrive/pandad",
@@ -344,6 +484,23 @@ env = Environment(
   tools=["default", "cython", "compilation_db", "rednose_filter"],
   toolpath=["#site_scons/site_tools", "#rednose_repo/site_scons/site_tools"],
 )
+
+def _libflags(target, source, env, for_signature):
+  libs = []
+  for lib in env.Flatten(env.get("LIBS", [])):
+    archive = managed_static.get(lib) if isinstance(lib, str) else None
+    libs.append(File(archive) if archive else lib)
+  return _stripixes(
+    env["LIBLINKPREFIX"],
+    libs,
+    env["LIBLINKSUFFIX"],
+    env["LIBPREFIXES"],
+    env["LIBSUFFIXES"],
+    env,
+    env["LIBLITERALPREFIX"],
+  )
+
+env["_LIBFLAGS"] = _libflags
 
 if arch == "Darwin":
   # RPATH is not supported on macOS, instead use the linker flags
@@ -389,7 +546,7 @@ else:
 np_version = SCons.Script.Value(np.__version__)
 Export('envCython', 'np_version')
 
-Export('env', 'arch', 'real_arch')
+Export('env', 'arch', 'real_arch', 'link_x264')
 
 # Build common module
 SConscript(['common/SConscript'])
@@ -410,12 +567,12 @@ SConscript(['opendbc_repo/SConscript'], exports={'env': env_swaglog})
 SConscript(['cereal/SConscript'])
 
 Import('socketmaster', 'msgq')
-if capnproto is not None:
+if "capnp" in managed_static and "kj" in managed_static:
   messaging = [
     socketmaster,
     msgq,
-    File(os.path.join(capnproto.LIB_DIR, "libcapnp.a")),
-    File(os.path.join(capnproto.LIB_DIR, "libkj.a")),
+    File(managed_static["capnp"]),
+    File(managed_static["kj"]),
   ]
 else:
   messaging = [socketmaster, msgq, 'capnp', 'kj']

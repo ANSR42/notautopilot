@@ -1,4 +1,3 @@
-# -*- coding: future_fstrings -*-
 #
 # Copyright (c) The acados authors.
 #
@@ -44,6 +43,29 @@ PLATFORM2TERA = {
     "darwin": "osx",
     "win32": "windows"
 }
+
+
+def get_acados_lib_path(acados_path):
+    """Directory containing libacados. AGNOS checkouts keep it in <arch>/lib."""
+    override = os.environ.get('ACADOS_LIB_DIR')
+    if override and os.path.isdir(override):
+        return override.replace(os.sep, '/')
+
+    flat = os.path.join(acados_path, 'lib')
+    if os.path.isdir(flat):
+        return flat.replace(os.sep, '/')
+
+    machine = os.uname().machine if hasattr(os, 'uname') else ''
+    if machine in ('aarch64', 'arm64') and (os.path.isfile('/AGNOS') or os.path.isfile('/TICI')):
+        arch_name = 'larch64'
+    elif sys.platform == 'darwin':
+        arch_name = 'Darwin'
+    else:
+        arch_name = machine
+    arch_lib = os.path.join(acados_path, arch_name, 'lib')
+    if os.path.isdir(arch_lib):
+        return arch_lib.replace(os.sep, '/')
+    return flat.replace(os.sep, '/')
 
 
 def get_acados_path():

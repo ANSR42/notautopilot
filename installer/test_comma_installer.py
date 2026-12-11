@@ -94,7 +94,7 @@ def test_committed_installer_is_the_aarch64_elf_for_this_repo_and_branch():
 
 def test_launch_pins_starpilot_stable_agnos_and_keeps_older_versions_accepted():
   text = (ROOT / "launch_env.sh").read_text(encoding="utf-8")
-  assert 'export AGNOS_VERSION="20.6.1"' in text
+  assert 'export AGNOS_VERSION="20.8.3"' in text
   accepted = text.split("AGNOS_ACCEPTED_VERSIONS=", 1)[1].split("\n", 1)[0]
-  for version in ("19.8.1", "19.9", "20.2.1", "20.5.5", "20.6.1"):
+  for version in ("19.8.1", "19.9", "20.2.1", "20.5.5", "20.6.1", "20.8", "20.8.3"):
     assert version in accepted
