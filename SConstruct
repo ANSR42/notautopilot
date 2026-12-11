@@ -1,5 +1,6 @@
 import os
 import importlib
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -130,12 +131,25 @@ elif arch == "aarch64" and AGNOS:
   arch = "larch64"
 assert arch in ["larch64", "aarch64", "x86_64", "Darwin"]
 
-# AGNOS ships native dependencies as versioned Python packages. Cap'n Proto is
-# linked statically from that package so release binaries don't depend on the
-# removed libcapnp system library. AGNOS 20.6 also dropped the system headers
-# for eigen, libusb, zeromq, and zstd; those live under the managed venv
-# (site-packages/<pkg>/install). Desktop and CI builds keep using distro
-# packages when the modules are not installed.
+# AGNOS 20.8 keeps native deps in the managed venv, not in apt. StarPilot's
+# 20.8.3 image omits comma-deps-zeromq (its msgq no longer links libzmq) and
+# may omit eigen and libusb. Install those wheels into the checkout before
+# importing them. Desktop builds skip this and use distro packages.
+_repo_root = Dir("#").abspath
+# Load by path. Importing openpilot.system.hardware pulls in cereal and the
+# device hardware package, which are not built yet at scons configure time.
+_deps_spec = importlib.util.spec_from_file_location(
+  "agnos_build_deps",
+  os.path.join(_repo_root, "system/hardware/tici/agnos_build_deps.py"),
+)
+_agnos_build_deps = importlib.util.module_from_spec(_deps_spec)
+_deps_spec.loader.exec_module(_agnos_build_deps)
+_agnos_build_deps.ensure_agnos_build_deps(_repo_root, agnos=AGNOS or os.path.isfile("/AGNOS"))
+
+# Cap'n Proto is linked statically from its managed package so release binaries
+# don't depend on the removed libcapnp system library. eigen, libusb, zeromq,
+# and zstd headers live under site-packages/<pkg>/install when those modules
+# import. Desktop and CI builds keep using distro packages otherwise.
 def _optional_module(name):
   try:
     return importlib.import_module(name)
@@ -219,10 +233,10 @@ for _dist_name, _package in _packages.items():
   if _lib_dir:
     managed_lib_dirs.append(_lib_dir)
 
-# AGNOS 20.6 ships static archives for these. -lzmq otherwise binds whatever
+# AGNOS 20.8 ships static archives for these. -lzmq otherwise binds whatever
 # libzmq.so is on the linker's search path and records NEEDED libzmq.so.5,
-# which is not installed. pyzmq's private copy is not that SONAME. Linking
-# the archive by path keeps the shared library out of the binary.
+# which is not installed. pyzmq 27's private copy is libzmq-<hash>.so.5.2.5,
+# not libzmq.so.5. Linking the archive by path keeps that SONAME out of the binary.
 _STATIC_ARCHIVES = {
   "zmq": ("zeromq", "libzmq.a"),
   "usb-1.0": ("libusb", "libusb-1.0.a"),
@@ -259,9 +273,9 @@ def _has_shared_libs(lib_dir):
 managed_runtime_lib_dirs = [_runtime_lib_dir(lib) for lib in managed_lib_dirs if _has_shared_libs(lib)]
 
 def _ffmpeg_ships_shared_avcodec(package):
-  # Shared libavcodec already contains x264, either linked in (AGNOS 20.6
-  # venv ffmpeg, comma-deps-ffmpeg) or via its own DT_NEEDED. A static
-  # libavcodec.a still needs a separate -lx264. Distro ffmpeg is shared.
+  # comma-deps-ffmpeg 7.1 on AGNOS 20.8 is a shared libavcodec with x264
+  # already linked in, and there is no separate libx264. A static
+  # libavcodec.a still needs -lx264. Distro ffmpeg is shared.
   lib_dir = _package_lib_dir(package, "ffmpeg")
   if not lib_dir:
     return True

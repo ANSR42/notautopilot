@@ -12,8 +12,8 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 }
 
-// Thumbnails are MJPEG via libavcodec. AGNOS 20.6 ships libjpeg.so.8 with no
-// jpeglib.h and no libjpeg.so linker symlink, while ffmpeg is in the venv.
+// Thumbnails are MJPEG via libavcodec. AGNOS 20.8 does not ship jpeglib.h
+// or a libjpeg.so linker symlink. ffmpeg is in the managed venv.
 class JpegEncoder {
 public:
   JpegEncoder(const std::string &publish_name, int width, int height);

@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[3]
-STABLE_PIN = "20.6.1"
-# SHA-256 of the system partition image in StarPilotHQ/StarPilot stable agnos.json (checked 2026-12-04).
-STABLE_SYSTEM_RAW_HASH = "809ee1236eb8f134e8fce3e8488a9efe667e6ff81ecc8349afa84aa7db9fc7e9"
+STABLE_PIN = "20.8.3"
+# SHA-256 of the raw system partition in StarPilotHQ/StarPilot 8809f9f agnos.json (AGNOS 20.8.3).
+STABLE_SYSTEM_RAW_HASH = "29ef9f2f3d3501858a56dfdfa8aa2d55a8df9a0f5447f30b99d657f00c2e9bc1"
 
 
 def launch_env(tmp_path, installed):
@@ -21,7 +21,7 @@ def launch_env(tmp_path, installed):
   return pinned, accepted.split()
 
 
-@pytest.mark.parametrize("installed", ["19.8.1", "19.9", "20.2.1", "20.5.2", "20.5.5", "20.6.1", "20.7", "21.0", "20.2-starpilot.1"])
+@pytest.mark.parametrize("installed", ["19.8.1", "19.9", "20.2.1", "20.5.2", "20.5.5", "20.6.1", "20.8", "20.8.3", "20.7", "21.0", "20.2-starpilot.1"])
 def test_installed_agnos_is_accepted_so_no_flash_runs(tmp_path, installed):
   pinned, accepted = launch_env(tmp_path, installed)
   assert pinned == STABLE_PIN

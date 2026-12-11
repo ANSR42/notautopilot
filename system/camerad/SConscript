@@ -1,7 +1,7 @@
 Import('env', 'arch', 'messaging', 'common', 'visionipc')
 
-# AGNOS 20.6 ships libjpeg.so.8 only. camerad does not call libjpeg; the
-# previous -ljpeg was an unused link and fails the device link.
+# AGNOS 20.8 has no libjpeg linker symlink. camerad does not call libjpeg;
+# the previous -ljpeg was an unused link and fails the device link.
 libs = ['m', 'pthread', common, 'yuv', messaging, visionipc, 'atomic']
 
 if arch != "Darwin":
